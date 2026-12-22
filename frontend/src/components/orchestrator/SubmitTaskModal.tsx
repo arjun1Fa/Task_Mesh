@@ -136,7 +136,8 @@ export const SubmitTaskModal: React.FC<SubmitTaskModalProps> = ({
               <label className="text-secondary block mb-1">Memory Required (MB):</label>
               <input
                 type="number"
-                step="64"
+                step="any"
+                min="1"
                 value={requiredMemoryMb}
                 onChange={(e) => setRequiredMemoryMb(Number(e.target.value))}
                 className="bg-[#0f1013] border border-[#2d3139] text-white p-2 rounded w-full outline-none focus:border-blue-500"
