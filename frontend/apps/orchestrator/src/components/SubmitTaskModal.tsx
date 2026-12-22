@@ -452,11 +452,11 @@ export const SubmitTaskModal: React.FC<SubmitTaskModalProps> = ({
                     <div style={{ display: 'flex', gap: '0.5rem' }}>
                       <input
                         type="number"
-                        min={1000}
-                        step={50000}
+                        min={1}
+                        step="any"
                         className="form-input"
                         value={cpuIterations}
-                        onChange={(e) => setCpuIterations(parseInt(e.target.value) || 50000)}
+                        onChange={(e) => setCpuIterations(parseInt(e.target.value) || 0)}
                       />
                       <button
                         type="button"
@@ -690,12 +690,12 @@ export const SubmitTaskModal: React.FC<SubmitTaskModalProps> = ({
                   <label className="form-label">Delay Duration (Seconds)</label>
                   <input
                     type="number"
-                    step="0.5"
-                    min="0.1"
-                    max="60"
+                    step="any"
+                    min="0.01"
+                    max="3600"
                     className="form-input"
                     value={sleepDuration}
-                    onChange={(e) => setSleepDuration(parseFloat(e.target.value) || 1.0)}
+                    onChange={(e) => setSleepDuration(parseFloat(e.target.value) || 0)}
                   />
                 </div>
               )}
@@ -719,8 +719,9 @@ export const SubmitTaskModal: React.FC<SubmitTaskModalProps> = ({
                   <label className="form-label">Timeout (Seconds)</label>
                   <input
                     type="number"
-                    min={5}
-                    max={600}
+                    step="any"
+                    min={1}
+                    max={3600}
                     className="form-input"
                     value={timeoutSeconds}
                     onChange={(e) => setTimeoutSeconds(parseFloat(e.target.value) || 60.0)}
@@ -734,8 +735,8 @@ export const SubmitTaskModal: React.FC<SubmitTaskModalProps> = ({
                   <label className="form-label">Required RAM (MB)</label>
                   <input
                     type="number"
-                    min={64}
-                    step={64}
+                    step="any"
+                    min={1}
                     className="form-input"
                     value={requiredMemoryMb}
                     onChange={(e) => setRequiredMemoryMb(parseInt(e.target.value) || 256)}
