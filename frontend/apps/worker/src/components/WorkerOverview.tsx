@@ -40,17 +40,17 @@ export const WorkerOverview: React.FC<WorkerOverviewProps> = ({
   }
 
   const formatUptime = (seconds?: number) => {
-    if (!seconds) return '0h 37m 1s'
+    if (!seconds || seconds <= 0) return '0s'
     const h = Math.floor(seconds / 3600)
     const m = Math.floor((seconds % 3600) / 60)
     const s = Math.floor(seconds % 60)
     return `${h}h ${m}m ${s}s`
   }
 
-  const cpuVal = Number(overview?.cpu_percent ?? 60.4)
-  const ramVal = Number(overview?.ram_percent ?? 85.8)
+  const cpuVal = Number(overview?.cpu_percent ?? 0)
+  const ramVal = Number(overview?.ram_percent ?? 0)
   const activeTasks = overview?.active_tasks ?? 0
-  const concurrency = overview?.worker_concurrency ?? 4
+  const concurrency = overview?.worker_concurrency ?? 0
   const isConnected = overview?.connection_status === 'connected'
 
   return (
@@ -251,21 +251,21 @@ export const WorkerOverview: React.FC<WorkerOverviewProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Round-Trip Time (RTT):</span>
               <span className="mono" style={{ color: 'var(--accent-cyan)', fontWeight: 700 }}>
-                {overview?.rtt_ms ? `${overview.rtt_ms.toFixed(2)} ms` : '0.42 ms'}
+                {overview?.rtt_ms !== undefined ? `${overview.rtt_ms.toFixed(2)} ms` : '-'}
               </span>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Upload Bandwidth:</span>
               <span className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                {overview?.upload_mbps ? `${overview.upload_mbps.toFixed(1)} Mbps` : '78.6 Mbps'}
+                {overview?.upload_mbps !== undefined ? `${overview.upload_mbps.toFixed(1)} Mbps` : '-'}
               </span>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Download Bandwidth:</span>
               <span className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                {overview?.download_mbps ? `${overview.download_mbps.toFixed(1)} Mbps` : '92.3 Mbps'}
+                {overview?.download_mbps !== undefined ? `${overview.download_mbps.toFixed(1)} Mbps` : '-'}
               </span>
             </div>
 
