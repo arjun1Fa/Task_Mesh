@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Header } from './components/Header'
-import { Sidebar, OrchestratorPage } from './components/Sidebar'
+import { Sidebar, type OrchestratorPage } from './components/Sidebar'
 import { Overview } from './components/Overview'
 import { ClusterNodes } from './components/ClusterNodes'
 import { LiveTaskAllocation } from './components/LiveTaskAllocation'

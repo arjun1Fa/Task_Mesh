@@ -23,6 +23,6 @@ export default defineConfig({
   },
   build: {
     outDir: path.resolve(__dirname, '../../../taskmesh/node/static'),
-    emptyOutDir: false,
+    emptyOutDir: true,
   },
 })
