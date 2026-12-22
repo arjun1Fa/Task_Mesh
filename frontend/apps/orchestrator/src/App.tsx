@@ -6,6 +6,7 @@ import { ClusterNodes } from './components/ClusterNodes'
 import { LiveTaskAllocation } from './components/LiveTaskAllocation'
 import { TaskQueue } from './components/TaskQueue'
 import { TaskHistory } from './components/TaskHistory'
+import { WorkloadResults } from './components/WorkloadResults'
 import { SchedulingEngine } from './components/SchedulingEngine'
 import { NetworkInference } from './components/NetworkInference'
 import { LogsEvents } from './components/LogsEvents'
@@ -26,6 +27,7 @@ export const App: React.FC = () => {
   const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth()
   const [currentPage, setCurrentPage] = useState<OrchestratorPage>('overview')
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [resultsTaskId, setResultsTaskId] = useState<string | null>(null)
 
   // Cluster State
   const [health, setHealth] = useState<ClusterHealth | null>(null)
@@ -358,7 +360,18 @@ export const App: React.FC = () => {
 
           {currentPage === 'queue' && <TaskQueue />}
 
-          {currentPage === 'history' && <TaskHistory />}
+          {currentPage === 'history' && (
+            <TaskHistory
+              onNavigateToResults={(id) => {
+                setResultsTaskId(id)
+                setCurrentPage('results')
+              }}
+            />
+          )}
+
+          {currentPage === 'results' && (
+            <WorkloadResults initialTaskId={resultsTaskId} />
+          )}
 
           {currentPage === 'scheduling' && <SchedulingEngine />}
 
