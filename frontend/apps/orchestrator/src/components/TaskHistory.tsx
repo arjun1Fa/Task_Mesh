@@ -12,6 +12,7 @@ import {
   Layers,
   X,
   Filter,
+  Sparkles,
 } from 'lucide-react'
 import { api } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
@@ -19,7 +20,11 @@ import type { Task, TaskStatus } from '@shared/types'
 import { ConfirmationModal } from '@shared/components/ConfirmationModal'
 import { TaskDetailsDrawer } from '@shared/components/TaskDetailsDrawer'
 
-export const TaskHistory: React.FC = () => {
+interface TaskHistoryProps {
+  onNavigateToResults?: (taskId: string) => void
+}
+
+export const TaskHistory: React.FC<TaskHistoryProps> = ({ onNavigateToResults }) => {
   const { can } = useAuth()
   const [tasks, setTasks] = useState<Task[]>([])
   const [loading, setLoading] = useState<boolean>(true)
@@ -249,6 +254,16 @@ export const TaskHistory: React.FC = () => {
                           >
                             <Eye size={14} />
                           </button>
+                          {onNavigateToResults && task.status === 'completed' && (
+                            <button
+                              className="btn btn-secondary btn-icon"
+                              title="Open Dedicated Deliverable View"
+                              onClick={() => onNavigateToResults(task.id)}
+                              style={{ color: 'var(--accent-red)' }}
+                            >
+                              <Sparkles size={14} />
+                            </button>
+                          )}
                           {(task.status === 'failed' || task.status === 'dlq') && can('tasks:retry') && (
                             <button
                               className="btn btn-secondary btn-icon"
