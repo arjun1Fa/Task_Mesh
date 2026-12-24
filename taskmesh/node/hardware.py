@@ -79,7 +79,10 @@ def collect_telemetry(
     try:
         import torch
         if torch.cuda.is_available():
-            gpu_p = 10.0  # approximate active load
+            try:
+                gpu_p = float(torch.cuda.utilization(0))
+            except Exception:
+                gpu_p = 0.0
             gpu_mem = int(torch.cuda.memory_allocated(0) / (1024 * 1024))
     except Exception:
         pass
@@ -92,7 +95,7 @@ def collect_telemetry(
         gpu_memory_used_mb=gpu_mem,
         active_tasks=active_tasks,
         queued_tasks=queued_tasks,
-        network_latency_ms=rtt_ms_ewma if rtt_ms_ewma > 0 else 2.5,
+        network_latency_ms=rtt_ms_ewma if rtt_ms_ewma > 0 else 0.0,
         rtt_ms_ewma=rtt_ms_ewma,
         upload_mbps_ewma=upload_mbps_ewma,
         download_mbps_ewma=download_mbps_ewma,
