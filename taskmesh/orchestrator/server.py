@@ -981,24 +981,30 @@ def create_app(
 
         except WebSocketDisconnect:
             if node_id:
-                logger.warning(f"Node [{node_id}] disconnected")
-                await rt.registry.mark_offline(node_id)
-                await rt._recover_tasks_for_failed_node(node_id)
-                await rt.events.broadcast(
-                    event_type="node.disconnected",
-                    data={"node_id": node_id, "status": NodeStatus.OFFLINE.value},
-                    entity_id=node_id,
-                )
+                did_transition = await rt.registry.mark_offline(node_id, expected_ws=websocket)
+                if did_transition:
+                    logger.warning(f"Node [{node_id}] disconnected")
+                    await rt._recover_tasks_for_failed_node(node_id)
+                    await rt.events.broadcast(
+                        event_type="node.disconnected",
+                        data={"node_id": node_id, "status": NodeStatus.OFFLINE.value},
+                        entity_id=node_id,
+                    )
+                else:
+                    logger.info(f"Ignoring stale disconnect for node [{node_id}] (superseded or already offline)")
         except Exception as e:
             logger.error(f"WebSocket error for node [{node_id}]: {e}", exc_info=True)
             if node_id:
-                await rt.registry.mark_offline(node_id)
-                await rt._recover_tasks_for_failed_node(node_id)
-                await rt.events.broadcast(
-                    event_type="node.disconnected",
-                    data={"node_id": node_id, "status": NodeStatus.OFFLINE.value, "error": str(e)},
-                    entity_id=node_id,
-                )
+                did_transition = await rt.registry.mark_offline(node_id, expected_ws=websocket)
+                if did_transition:
+                    await rt._recover_tasks_for_failed_node(node_id)
+                    await rt.events.broadcast(
+                        event_type="node.disconnected",
+                        data={"node_id": node_id, "status": NodeStatus.OFFLINE.value, "error": str(e)},
+                        entity_id=node_id,
+                    )
+                else:
+                    logger.info(f"Ignoring stale WebSocket error for node [{node_id}] (superseded or already offline)")
 
     # ---------------------------------------------------------
     # WebSocket Endpoint: Real-Time Dashboard Events Hub
