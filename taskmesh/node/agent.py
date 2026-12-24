@@ -2,10 +2,11 @@
 
 import asyncio
 from collections import deque
+from datetime import datetime, timezone
 import json
 import logging
 import secrets
-from typing import Optional
+from typing import Any, Optional
 import websockets
 
 from taskmesh.core.config import NodeConfig
@@ -55,6 +56,7 @@ class NodeAgent:
         self.status = NodeStatus.ONLINE
         self.is_running = False
         self._ws: Optional[websockets.WebSocketClientProtocol] = None
+        self._active_orchestrator_url: Optional[str] = None
         self._seq_num = 0
         self.security = SecurityManager(secret_key=self.config.join_token, secure_mode=self.config.secure_mode)
 
@@ -188,6 +190,7 @@ class NodeAgent:
             try:
                 async with websockets.connect(target_url) as ws:
                     self._ws = ws
+                    self._active_orchestrator_url = target_url
                     logger.info(f"Connected to orchestrator at {target_url}")
 
                     # 1. Register with orchestrator
@@ -213,10 +216,13 @@ class NodeAgent:
             except (websockets.ConnectionClosed, OSError) as e:
                 logger.warning(f"Connection to {target_url} lost ({e}), attempting reconnection...")
                 self._ws = None
+                self._active_orchestrator_url = None
                 url_idx += 1
                 await asyncio.sleep(1.0)
             except Exception as e:
                 logger.error(f"Unexpected error in agent loop targeting {target_url}: {e}", exc_info=True)
+                self._ws = None
+                self._active_orchestrator_url = None
                 url_idx += 1
                 await asyncio.sleep(1.0)
 
@@ -485,10 +491,11 @@ class NodeAgent:
             await self._send(MessageType.TASK_FAILED, fail_payload.model_dump(mode="json"))
 
     async def _upload_annotated_artifact(self, task_id: str, artifact_id: str, image_bytes: bytes) -> None:
-        """Uploads completed annotated image artifact to the central Orchestrator."""
-        if not self.config.orchestrator_url or not image_bytes:
+        """Uploads completed annotated image artifact to the currently connected Orchestrator."""
+        active_ws_url = self._active_orchestrator_url or self.config.orchestrator_url
+        if not active_ws_url or not image_bytes:
             return
-        base = self.config.orchestrator_url.replace("ws://", "http://").replace("wss://", "https://")
+        base = active_ws_url.replace("ws://", "http://").replace("wss://", "https://")
         if "/v1/ws" in base:
             base = base.split("/v1/ws")[0]
         upload_url = f"{base.rstrip('/')}/v1/tasks/{task_id}/artifacts/annotated-image"
