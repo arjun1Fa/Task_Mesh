@@ -114,6 +114,7 @@ class OrchestratorRuntime:
         self.is_running = False
         self._background_tasks: List[asyncio.Task] = []
         self._lock = asyncio.Lock()
+        self._snapshot_lock = asyncio.Lock()
 
 
     def _init_scheduler(self, mode: SchedulerMode) -> Scheduler:
@@ -189,30 +190,32 @@ class OrchestratorRuntime:
     async def apply_snapshot(self, snapshot: Dict[str, Any]) -> None:
         """Applies a replicated snapshot into local state."""
         import ast
-        for t_data in snapshot.get("tasks", []):
-            t = Task.model_validate(t_data)
-            await self.repo.save(t)
+        async with self._snapshot_lock:
+            for t_data in snapshot.get("tasks", []):
+                t = Task.model_validate(t_data)
+                await self.repo.save(t)
 
-        for n_data in snapshot.get("nodes", []):
-            n = NodeProfile.model_validate(n_data)
-            self.registry._nodes[n.id] = n
+            async with self.registry._lock:
+                for n_data in snapshot.get("nodes", []):
+                    n = NodeProfile.model_validate(n_data)
+                    self.registry._nodes[n.id] = n
 
-        for c_data in snapshot.get("checkpoints", []):
-            c = CheckpointData.model_validate(c_data)
-            await self.checkpoints.save_checkpoint(c)
+            for c_data in snapshot.get("checkpoints", []):
+                c = CheckpointData.model_validate(c_data)
+                await self.checkpoints.save_checkpoint(c)
 
-        if isinstance(self.scheduler, AdaptiveScheduler):
-            if "mwu_weights" in snapshot and snapshot["mwu_weights"]:
-                self.scheduler.mwu.weights = dict(snapshot["mwu_weights"])
-            if "drr_deficits" in snapshot and snapshot["drr_deficits"]:
-                self.scheduler.drr._deficits = {k: float(v) for k, v in snapshot["drr_deficits"].items()}
-            if "q_table" in snapshot and snapshot["q_table"]:
-                for k_str, q_vals in snapshot["q_table"].items():
-                    try:
-                        k_tuple = ast.literal_eval(k_str)
-                        self.scheduler.rl.q_table[k_tuple] = [float(x) for x in q_vals]
-                    except Exception:
-                        pass
+            if isinstance(self.scheduler, AdaptiveScheduler):
+                if "mwu_weights" in snapshot and snapshot["mwu_weights"]:
+                    self.scheduler.mwu.weights = dict(snapshot["mwu_weights"])
+                if "drr_deficits" in snapshot and snapshot["drr_deficits"]:
+                    self.scheduler.drr._deficits = {k: float(v) for k, v in snapshot["drr_deficits"].items()}
+                if "q_table" in snapshot and snapshot["q_table"]:
+                    for k_str, q_vals in snapshot["q_table"].items():
+                        try:
+                            k_tuple = ast.literal_eval(k_str)
+                            self.scheduler.rl.q_table[k_tuple] = [float(x) for x in q_vals]
+                        except Exception:
+                            pass
 
     async def promote_to_primary(self) -> None:
         """Promotes a standby orchestrator to primary upon primary failure."""
@@ -221,6 +224,14 @@ class OrchestratorRuntime:
                 return
             logger.warning("Automated Failover: PROMOTING Standby Orchestrator to PRIMARY!")
             self.config.standby_mode = False
+
+            # Cancel and clear any old standby replication background task(s)
+            current_task = asyncio.current_task()
+            old_tasks = list(self._background_tasks)
+            self._background_tasks.clear()
+            for t in old_tasks:
+                if t is not current_task and not t.done():
+                    t.cancel()
 
             # Recover tasks
             running = await self.repo.list(status=TaskStatus.RUNNING, limit=500)
@@ -999,7 +1010,7 @@ class OrchestratorRuntime:
         await self.repo.save(task)
 
         if node:
-            node.total_completed += 1
+            updated_multiplier: Optional[float] = None
             if isinstance(self.scheduler, AdaptiveScheduler):
                 # Fetch recent decision
                 decision = next((d for d in reversed(self._decisions) if d.task_id == task_id), None)
@@ -1010,6 +1021,12 @@ class OrchestratorRuntime:
                     actual_duration_seconds=res.execution_time_seconds,
                     success=True,
                 )
+                updated_multiplier = node.performance_multiplier
+            await self.registry.record_task_outcome(
+                node_id=node_id,
+                success=True,
+                performance_multiplier=updated_multiplier,
+            )
 
         logger.info(f"Task [{task_id}] successfully COMPLETED by node [{node_id}] in {res.execution_time_seconds}s")
         await self.events.broadcast(
@@ -1065,7 +1082,7 @@ class OrchestratorRuntime:
 
         node = await self.registry.get_node(node_id)
         if node:
-            node.total_failed += 1
+            updated_multiplier: Optional[float] = None
             if isinstance(self.scheduler, AdaptiveScheduler):
                 decision = next((d for d in reversed(self._decisions) if d.task_id == task_id), None)
                 await self.scheduler.record_task_outcome(
@@ -1075,6 +1092,12 @@ class OrchestratorRuntime:
                     actual_duration_seconds=duration,
                     success=False,
                 )
+                updated_multiplier = node.performance_multiplier
+            await self.registry.record_task_outcome(
+                node_id=node_id,
+                success=False,
+                performance_multiplier=updated_multiplier,
+            )
 
         # Retry logic evaluation
         decision = evaluate_retry(task, error)
@@ -1087,13 +1110,17 @@ class OrchestratorRuntime:
             await self.repo.save(task)
             logger.warning(f"Task [{task_id}] failed on [{node_id}]: {error}. Retrying in {decision.delay_seconds:.2f}s (Attempt {decision.attempt})")
 
-            async def delayed_requeue(t: Task, delay: float) -> None:
+            async def delayed_requeue(t_id: str, delay: float) -> None:
                 await asyncio.sleep(delay)
-                t.status = TaskStatus.PENDING
-                await self.repo.save(t)
-                await self.queue.enqueue(t)
+                latest = await self.repo.get(t_id)
+                if not latest or latest.status == TaskStatus.CANCELLED or latest.status.is_terminal():
+                    logger.info(f"Skipping retry requeue for task [{t_id}] (status={latest.status if latest else 'missing'})")
+                    return
+                latest.status = TaskStatus.PENDING
+                await self.repo.save(latest)
+                await self.queue.enqueue(latest)
 
-            asyncio.create_task(delayed_requeue(task, decision.delay_seconds))
+            asyncio.create_task(delayed_requeue(task.id, decision.delay_seconds))
             await self.events.broadcast(
                 event_type="task.retrying",
                 data={
@@ -1209,10 +1236,14 @@ class OrchestratorRuntime:
                     self._delayed_tasks = remaining
 
                 for task in due:
-                    task.status = TaskStatus.PENDING
-                    await self.repo.save(task)
-                    await self.queue.enqueue(task)
-                    logger.info(f"Scheduled task [{task.id}] is now due and queued")
+                    latest = await self.repo.get(task.id)
+                    if not latest or latest.status == TaskStatus.CANCELLED or latest.status.is_terminal():
+                        logger.info(f"Skipping delayed enqueue for task [{task.id}] (status={latest.status if latest else 'missing'})")
+                        continue
+                    latest.status = TaskStatus.PENDING
+                    await self.repo.save(latest)
+                    await self.queue.enqueue(latest)
+                    logger.info(f"Scheduled task [{latest.id}] is now due and queued")
 
             except asyncio.CancelledError:
                 break
