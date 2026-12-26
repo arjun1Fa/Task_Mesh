@@ -52,6 +52,19 @@ export const WorkerOverview: React.FC<WorkerOverviewProps> = ({
   const activeTasks = overview?.active_tasks ?? 0
   const concurrency = overview?.worker_concurrency ?? 0
   const isConnected = overview?.connection_status === 'connected'
+  const workerStatus = (overview?.status || 'offline').toLowerCase()
+  const statusClass =
+    workerStatus === 'online'
+      ? 'online'
+      : workerStatus === 'draining' || workerStatus === 'maintenance'
+        ? 'draining'
+        : 'offline'
+  const dotClass =
+    workerStatus === 'online'
+      ? 'dot-online'
+      : workerStatus === 'draining' || workerStatus === 'maintenance'
+        ? 'dot-draining'
+        : 'dot-offline'
 
   return (
     <div>
@@ -93,9 +106,9 @@ export const WorkerOverview: React.FC<WorkerOverviewProps> = ({
               <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }} className="mono">
                 {overview?.node_id || 'node-local-1'}
               </span>
-              <span className="status-pill online">
-                <span className="status-dot dot-online" />
-                ONLINE
+              <span className={`status-pill ${statusClass}`}>
+                <span className={`status-dot ${dotClass}`} />
+                {workerStatus.toUpperCase()}
               </span>
             </div>
             <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
