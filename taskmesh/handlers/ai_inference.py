@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import cv2
@@ -313,11 +314,16 @@ def image_inference_handler(
 
     # 2. YOLO Object Detection / Vision Saliency
     t_infer_start = time.perf_counter()
-    from taskmesh.node.model_provisioner import get_model_provisioner
+    from taskmesh.node.model_provisioner import get_model_provisioner, validate_model_name
+    # Strictly allowlist model name to prevent path traversal / arbitrary pickle RCE
+    model_name = validate_model_name(model_name)
     node_id_hint = payload.get("assigned_node_id") or payload.get("node_id") or kwargs.get("node_id")
     cache_dir = None
     if node_id_hint:
-        node_spec_dir = os.path.join(os.path.expanduser("~"), ".taskmesh", node_id_hint, "models")
+        node_id_str = str(node_id_hint)
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", node_id_str):
+            raise ValueError(f"Invalid node_id '{node_id_hint}': only alphanumeric, '-', and '_' are allowed")
+        node_spec_dir = os.path.join(os.path.expanduser("~"), ".taskmesh", node_id_str, "models")
         if os.path.exists(node_spec_dir):
             cache_dir = node_spec_dir
 
