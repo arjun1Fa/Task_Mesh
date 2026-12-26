@@ -264,7 +264,7 @@ export const TaskHistory: React.FC<TaskHistoryProps> = ({ onNavigateToResults })
                               <Sparkles size={14} />
                             </button>
                           )}
-                          {(task.status === 'failed' || task.status === 'dlq') && can('tasks:retry') && (
+                          {(task.status === 'failed' || task.status === 'dlq') && can('tasks.retry') && (
                             <button
                               className="btn btn-secondary btn-icon"
                               title="Re-run Task"
