@@ -206,7 +206,7 @@ export const DeadLetterQueue: React.FC = () => {
                         </button>
                         <button
                           onClick={() => setRecoverTarget(entry)}
-                          disabled={!can('dlq:recover')}
+                          disabled={!can('dlq.manage')}
                           className="btn btn-secondary px-2 py-1 text-xs text-emerald-400 hover:text-emerald-300"
                           title="Recover and Re-queue"
                         >
@@ -275,7 +275,7 @@ export const DeadLetterQueue: React.FC = () => {
                   setSelectedEntry(null)
                   setRecoverTarget(selectedEntry)
                 }}
-                disabled={!can('dlq:recover')}
+                disabled={!can('dlq.manage')}
                 className="btn btn-secondary text-xs text-emerald-400 hover:text-emerald-300"
               >
                 <RotateCcw size={13} className="inline mr-1" /> Re-queue Task
