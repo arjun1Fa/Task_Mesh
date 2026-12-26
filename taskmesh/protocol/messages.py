@@ -29,6 +29,7 @@ class RegisterAckPayload(BasePayload):
     node_id: str
     accepted: bool
     message: str = "Registered successfully"
+    leader_url: Optional[str] = None
     heartbeat_interval_seconds: float = 3.0
     telemetry_interval_seconds: float = 5.0
 
