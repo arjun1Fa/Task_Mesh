@@ -538,7 +538,7 @@ class AuthManager:
                 conn.execute(f"UPDATE users SET {', '.join(updates)} WHERE username = ?", params)
                 conn.commit()
 
-        if req.password or req.is_active is False:
+        if req.password or req.role is not None or req.node_scope is not None or req.is_active is not None:
             self.revoke_all_user_sessions(username)
 
         return user
