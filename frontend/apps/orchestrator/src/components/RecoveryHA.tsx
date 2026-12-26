@@ -111,7 +111,7 @@ export const RecoveryHA: React.FC = () => {
             {isStandby ? (
               <button
                 onClick={() => setPromoteModalOpen(true)}
-                disabled={!can('standby:promote')}
+                disabled={!can('recovery.manage')}
                 className="btn btn-primary bg-amber-600 hover:bg-amber-500 text-white flex items-center gap-2 text-xs"
               >
                 <Zap size={14} /> Promote Standby to Primary
