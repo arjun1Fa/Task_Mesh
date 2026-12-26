@@ -1,6 +1,7 @@
 """FastAPI server and routes for the TaskMesh Orchestrator."""
 
 from contextlib import asynccontextmanager
+import hmac
 import json
 import logging
 import os
@@ -75,6 +76,7 @@ class ClusterHealthResponse(BaseModel):
     dlq_tasks: int
     fairness_cv: float
     scheduler_mode: str
+    dispatch_paused: bool = False
 
 
 def create_app(
@@ -141,7 +143,7 @@ def create_app(
             return None
 
         # Support cluster join_token as service token for internal nodes and recovery
-        if token == rt.config.join_token:
+        if hmac.compare_digest(token, rt.config.join_token):
             return TokenPayload(
                 username="cluster-service",
                 role=UserRole.SUPER_ADMIN,
@@ -413,7 +415,7 @@ def create_app(
     async def upload_task_annotated_image(task_id: str, request: Request) -> Dict[str, Any]:
         """Allows worker node or authorized operator to upload the annotated output image artifact."""
         token_hdr = request.headers.get("X-Node-Token", "")
-        if token_hdr != rt.config.join_token:
+        if not hmac.compare_digest(token_hdr, rt.config.join_token):
             auth_payload = get_token_payload(request)
             if not auth_payload or not rt.auth.check_permission(auth_payload, "tasks.submit"):
                 raise HTTPException(status_code=401, detail="Unauthorized artifact upload")
@@ -544,6 +546,7 @@ def create_app(
             dlq_tasks=len(dlq_items),
             fairness_cv=fairness,
             scheduler_mode=rt.config.scheduler_mode.value,
+            dispatch_paused=rt._dispatch_paused,
         )
 
     @app.get("/v1/cluster/health", response_model=ClusterHealthResponse)
@@ -942,7 +945,7 @@ def create_app(
             reg_payload = RegisterNodePayload.model_validate(reg_msg.payload)
 
             # Authenticate join token
-            if reg_payload.token != rt.config.join_token:
+            if not hmac.compare_digest(reg_payload.token, rt.config.join_token):
                 logger.warning(f"Node [{reg_payload.node_id}] failed authentication join token")
                 ack = ProtocolMessage(
                     message_type=MessageType.REGISTER_ACK,
@@ -1055,7 +1058,7 @@ def create_app(
 
         payload = None
         if token:
-            if token == rt.config.join_token:
+            if hmac.compare_digest(token, rt.config.join_token):
                 payload = TokenPayload(
                     username="cluster-service",
                     role=UserRole.SUPER_ADMIN,
