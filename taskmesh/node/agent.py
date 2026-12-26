@@ -473,6 +473,14 @@ class NodeAgent:
             rej = TaskRejectedPayload(task_id=task_id, attempt_id=attempt_id, node_id=self.node_id, reason="Node draining")
             await self._send(MessageType.TASK_REJECTED, rej.model_dump(mode="json"))
             return
+        if self.status == NodeStatus.MAINTENANCE:
+            rej = TaskRejectedPayload(task_id=task_id, attempt_id=attempt_id, node_id=self.node_id, reason="Node in maintenance mode")
+            await self._send(MessageType.TASK_REJECTED, rej.model_dump(mode="json"))
+            return
+        if self._paused_assignments:
+            rej = TaskRejectedPayload(task_id=task_id, attempt_id=attempt_id, node_id=self.node_id, reason="Worker assignments paused")
+            await self._send(MessageType.TASK_REJECTED, rej.model_dump(mode="json"))
+            return
 
         task_record = {
             "id": task_id,
