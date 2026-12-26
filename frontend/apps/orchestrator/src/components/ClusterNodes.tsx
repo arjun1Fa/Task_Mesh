@@ -129,7 +129,7 @@ export const ClusterNodes: React.FC<ClusterNodesProps> = ({
       affectedComponents: ['Cluster Membership', 'Heartbeat Watchdog', node.id],
       isDangerous: true,
       action: async () => {
-        await api.setNodeMaintenance(node.id)
+        await api.setMaintenance(node.id, true)
         onRefresh()
         if (activeNode?.id === node.id) {
           setActiveNode((prev) => (prev ? { ...prev, status: 'maintenance' } : null))
