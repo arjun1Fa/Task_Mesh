@@ -61,6 +61,12 @@ export interface Task {
   required_capabilities: string[]
   offload_policy: OffloadPolicy
   binary_meta?: BinaryPayloadMeta
+  retry_policy?: {
+    max_attempts: number
+    base_delay_seconds?: number
+    max_delay_seconds?: number
+    jitter?: boolean
+  }
   retry_count: number
   error_message?: string
   progress: number
@@ -115,6 +121,13 @@ export interface NodeProfile {
   base_score: number
   performance_multiplier: number
   effective_score: number
+  score_breakdown?: {
+    final_score?: number
+    bid_score?: number
+    mwu_weight?: number
+    drr_deficit?: number
+    q_value?: number
+  }
   drr_deficit: number
   total_assigned: number
   total_completed: number
@@ -180,6 +193,7 @@ export interface ClusterHealth {
   dlq_tasks: number
   fairness_cv: number
   scheduler_mode: string
+  dispatch_paused?: boolean
 }
 
 export interface DashboardEvent {
@@ -240,5 +254,61 @@ export interface WorkerOverview {
   performance_multiplier?: number
   effective_score?: number
   paused_assignments?: boolean
+}
+
+export interface WorkerHardware {
+  node_id: string
+  detected_hardware: {
+    cpu_cores: number
+    cpu_frequency_mhz: number
+    ram_total_mb: number
+    ram_available_mb: number
+    has_gpu: boolean
+    gpu_name?: string | null
+    gpu_vram_mb: number
+    os: string
+    arch: string
+  }
+  scheduler_registered: {
+    supported_handlers: string[]
+    tags: string[]
+    is_local: boolean
+    worker_capacity: number
+  }
+}
+
+export interface WorkerTasksResponse {
+  node_id: string
+  active_tasks: Array<Record<string, any>>
+  recent_completed: Array<Record<string, any>>
+  recent_failed: Array<Record<string, any>>
+  total_recorded: number
+}
+
+export interface WorkerPoolStatus {
+  node_id: string
+  concurrency: number
+  active_slots: number
+  available_slots: number
+  utilization_percent: number
+  supported_handlers: string[]
+  paused_assignments: boolean
+}
+
+export interface WorkerNetworkStatus {
+  node_id: string
+  orchestrator_url: string
+  standby_url?: string | null
+  websocket_status: string
+  sequence_number: number
+  rtt_ms_ewma: number
+  upload_mbps_ewma: number
+  download_mbps_ewma: number
+  chunk_size_bytes: number
+  max_payload_size_bytes: number
+  protocol: {
+    control_messages: string
+    binary_payloads: string
+  }
 }
 
