@@ -233,7 +233,7 @@ export const TaskQueue: React.FC<TaskQueueProps> = ({ initialStatus }) => {
                             <Eye size={14} />
                           </button>
                           {(task.status === 'failed' || task.status === 'cancelled' || task.status === 'dlq') &&
-                            can('tasks:retry') && (
+                            can('tasks.retry') && (
                               <button
                                 className="btn btn-secondary btn-icon"
                                 title="Retry Task"
@@ -243,7 +243,7 @@ export const TaskQueue: React.FC<TaskQueueProps> = ({ initialStatus }) => {
                               </button>
                             )}
                           {(task.status === 'pending' || task.status === 'scheduled' || task.status === 'running') &&
-                            can('tasks:cancel') && (
+                            can('tasks.cancel') && (
                               <button
                                 className="btn btn-secondary btn-icon"
                                 title="Cancel Task"
