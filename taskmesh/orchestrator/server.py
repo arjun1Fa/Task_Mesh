@@ -879,6 +879,11 @@ def create_app(
     # REST API Routes: Primary / Standby Replication & Failover
     # ---------------------------------------------------------
 
+    @app.get("/v1/cluster/leader")
+    async def get_cluster_leader(request: Request) -> Dict[str, Any]:
+        require_permission(request, "cluster.view")
+        return rt.get_leader_info()
+
     @app.get("/v1/standby/snapshot")
     async def get_standby_snapshot(request: Request) -> Dict[str, Any]:
         require_permission(request, "recovery.view")
@@ -887,10 +892,16 @@ def create_app(
     @app.get("/v1/standby/status")
     async def get_standby_status(request: Request) -> Dict[str, Any]:
         require_permission(request, "recovery.view")
+        leader_info = rt.get_leader_info()
         return {
             "standby_mode": rt.config.standby_mode,
             "primary_url": rt.config.primary_url,
             "snapshot_interval_seconds": rt.config.snapshot_interval_seconds,
+            "epoch": leader_info["epoch"],
+            "leader_url": leader_info["leader_url"],
+            "peer_urls": leader_info["peer_urls"],
+            "quorum_size": leader_info["quorum_size"],
+            "has_quorum": leader_info["has_quorum"],
         }
 
     @app.post("/v1/standby/promote")
@@ -939,6 +950,25 @@ def create_app(
                 )
                 await websocket.send_text(json.dumps(ack.model_dump(mode="json")))
                 await websocket.close(code=1008, reason="Invalid join token")
+                return
+
+            # Reject worker registration when this orchestrator is in standby mode
+            if rt.config.standby_mode:
+                logger.info(
+                    f"Rejecting worker [{reg_payload.node_id}]: orchestrator is in standby mode "
+                    f"(leader={rt.current_leader_url})"
+                )
+                ack = ProtocolMessage(
+                    message_type=MessageType.REGISTER_ACK,
+                    payload=RegisterAckPayload(
+                        node_id=reg_payload.node_id,
+                        accepted=False,
+                        message="Orchestrator is in standby mode",
+                        leader_url=rt.current_leader_url,
+                    ).model_dump(mode="json"),
+                )
+                await websocket.send_text(json.dumps(ack.model_dump(mode="json")))
+                await websocket.close(code=1013, reason="Orchestrator is in standby mode")
                 return
 
             node_id = reg_payload.node_id
