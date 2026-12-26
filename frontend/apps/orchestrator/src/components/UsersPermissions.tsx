@@ -143,7 +143,7 @@ export const UsersPermissions: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {can('users:manage') && (
+          {can('users.manage') && (
             <button
               onClick={handleOpenCreate}
               className="btn btn-primary flex items-center gap-1.5 text-xs"
@@ -229,7 +229,7 @@ export const UsersPermissions: React.FC = () => {
                   </td>
                   <td>
                     <div className="flex items-center gap-1.5">
-                      {can('users:manage') && (
+                      {can('users.manage') && (
                         <>
                           <button
                             onClick={() => handleOpenEdit(u)}
