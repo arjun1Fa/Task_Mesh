@@ -17,7 +17,7 @@ import { SystemConfig } from './components/SystemConfig'
 import { SecurityAudit } from './components/SecurityAudit'
 import { SubmitTaskModal } from './components/SubmitTaskModal'
 import { LoginModal } from './components/LoginModal'
-import { api, getAuthToken, setAuthToken } from './api/client'
+import { api, getAuthToken } from './api/client'
 import { useAuth } from './auth/AuthContext'
 import { useDashboardSocket } from './websocket/useDashboardSocket'
 import type { ClusterHealth, NodeProfile, SchedulerDecision, Task } from '@shared/types'
@@ -44,20 +44,7 @@ export const App: React.FC = () => {
   // Fetch initial cluster state
   const refreshClusterData = useCallback(async () => {
     try {
-      let token = getAuthToken()
-      if (!token) {
-        // Auto authenticate as admin if no session is stored
-        try {
-          const authRes = await api.login('admin', 'admin123')
-          if (authRes?.token) {
-            setAuthToken(authRes.token)
-            token = authRes.token
-          }
-        } catch (e) {
-          console.warn('Initial auth attempt failed:', e)
-        }
-      }
-
+      const token = getAuthToken()
       if (!token) {
         setHealth(null)
         setNodes([])
@@ -102,7 +89,7 @@ export const App: React.FC = () => {
   // Real-time WebSocket connection
   const { status: wsStatus } = useDashboardSocket({
     token: getAuthToken(),
-    isAuthenticated: true,
+    isAuthenticated,
     onEvent: (evt) => {
       if (!evt || !evt.event_type) return
 
@@ -343,7 +330,6 @@ export const App: React.FC = () => {
               nodes={nodes}
               onRefresh={refreshClusterData}
               selectedNodeId={selectedNodeId}
-              onSelectNode={handleSelectNode}
               onClearSelectedNode={() => setSelectedNodeId(null)}
             />
           )}
@@ -400,7 +386,7 @@ export const App: React.FC = () => {
       />
 
       <LoginModal
-        isOpen={isLoginModalOpen}
+        isOpen={isLoginModalOpen || (!isAuthLoading && !isAuthenticated)}
         onClose={() => setIsLoginModalOpen(false)}
       />
     </div>
