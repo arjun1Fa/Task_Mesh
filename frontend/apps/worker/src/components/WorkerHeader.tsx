@@ -14,7 +14,8 @@ export const WorkerHeader: React.FC<WorkerHeaderProps> = ({
   isOnline,
 }) => {
   const nodeId = identity?.node_id || overview?.node_id || 'node-local-1'
-  const status = overview?.status || identity?.status || 'online'
+  const status = (isOnline ? (overview?.status || identity?.status || 'online') : 'offline').toLowerCase()
+  const isHealthy = status === 'online'
 
   return (
     <header className="top-header">
@@ -32,9 +33,27 @@ export const WorkerHeader: React.FC<WorkerHeaderProps> = ({
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
         {/* Node Status Pill */}
-        <div className="cluster-online-badge">
-          <span className="cluster-online-dot" />
-          <span>ONLINE</span>
+        <div
+          className="cluster-online-badge"
+          style={
+            isHealthy
+              ? undefined
+              : {
+                  borderColor: 'rgba(245, 158, 11, 0.35)',
+                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                  color: status === 'offline' ? '#fb7185' : '#fbbf24',
+                }
+          }
+        >
+          <span
+            className="cluster-online-dot"
+            style={
+              isHealthy
+                ? undefined
+                : { backgroundColor: status === 'offline' ? '#fb7185' : '#fbbf24', boxShadow: 'none' }
+            }
+          />
+          <span>{status.toUpperCase()}</span>
         </div>
 
         {/* Bound Local Node ID Tag */}
