@@ -18,8 +18,8 @@ def print_json(data: Any) -> None:
     print(json.dumps(data, indent=2))
 
 
-def handle_task_cmd(args: argparse.Namespace, base_url: str) -> None:
-    with get_client(base_url) as client:
+def handle_task_cmd(args: argparse.Namespace, base_url: str, token: Optional[str] = None) -> None:
+    with get_client(base_url, token=token) as client:
         if args.task_action == "submit":
             payload = {}
             if args.payload:
@@ -102,7 +102,7 @@ def handle_task_cmd(args: argparse.Namespace, base_url: str) -> None:
                 print(f"Error: {resp.text}", file=sys.stderr)
 
 
-def handle_node_cmd(args: argparse.Namespace, base_url: str) -> None:
+def handle_node_cmd(args: argparse.Namespace, base_url: str, token: Optional[str] = None) -> None:
     if getattr(args, "node_action", None) == "discover":
         from taskmesh.discovery.broadcast import DiscoveryClient
         timeout = getattr(args, "timeout", 2.0)
@@ -121,7 +121,7 @@ def handle_node_cmd(args: argparse.Namespace, base_url: str) -> None:
         print(f"  taskmesh node --orchestrator {target}")
         return
 
-    with get_client(base_url) as client:
+    with get_client(base_url, token=token) as client:
         if args.node_action == "list":
             resp = client.get("/v1/nodes")
             if resp.status_code == 200:
@@ -146,8 +146,8 @@ def handle_node_cmd(args: argparse.Namespace, base_url: str) -> None:
 
 
 
-def handle_cluster_cmd(args: argparse.Namespace, base_url: str) -> None:
-    with get_client(base_url) as client:
+def handle_cluster_cmd(args: argparse.Namespace, base_url: str, token: Optional[str] = None) -> None:
+    with get_client(base_url, token=token) as client:
         if args.cluster_action == "health":
             resp = client.get("/v1/cluster/health")
             if resp.status_code == 200:
@@ -156,8 +156,8 @@ def handle_cluster_cmd(args: argparse.Namespace, base_url: str) -> None:
                 print(f"Error: {resp.text}", file=sys.stderr)
 
 
-def handle_scheduler_cmd(args: argparse.Namespace, base_url: str) -> None:
-    with get_client(base_url) as client:
+def handle_scheduler_cmd(args: argparse.Namespace, base_url: str, token: Optional[str] = None) -> None:
+    with get_client(base_url, token=token) as client:
         if args.sched_action == "status":
             resp = client.get("/v1/scheduler/status")
             if resp.status_code == 200:
@@ -173,8 +173,8 @@ def handle_scheduler_cmd(args: argparse.Namespace, base_url: str) -> None:
                 print(f"Error: {resp.text}", file=sys.stderr)
 
 
-def handle_dlq_cmd(args: argparse.Namespace, base_url: str) -> None:
-    with get_client(base_url) as client:
+def handle_dlq_cmd(args: argparse.Namespace, base_url: str, token: Optional[str] = None) -> None:
+    with get_client(base_url, token=token) as client:
         if args.dlq_action == "list":
             resp = client.get("/v1/dlq")
             if resp.status_code == 200:
@@ -268,20 +268,21 @@ def main() -> None:
 
     args = parser.parse_args()
 
+    cli_token = args.token or None
     try:
         if args.command == "task":
-            handle_task_cmd(args, args.url)
+            handle_task_cmd(args, args.url, token=cli_token)
         elif args.command == "node":
-            handle_node_cmd(args, args.url)
+            handle_node_cmd(args, args.url, token=cli_token)
         elif args.command == "discover":
-            handle_node_cmd(argparse.Namespace(node_action="discover", timeout=getattr(args, "timeout", 2.0)), args.url)
+            handle_node_cmd(argparse.Namespace(node_action="discover", timeout=getattr(args, "timeout", 2.0)), args.url, token=cli_token)
         elif args.command == "cluster":
-            handle_cluster_cmd(args, args.url)
+            handle_cluster_cmd(args, args.url, token=cli_token)
 
         elif args.command == "scheduler":
-            handle_scheduler_cmd(args, args.url)
+            handle_scheduler_cmd(args, args.url, token=cli_token)
         elif args.command == "dlq":
-            handle_dlq_cmd(args, args.url)
+            handle_dlq_cmd(args, args.url, token=cli_token)
     except httpx.ConnectError:
         print(f"Error: Unable to connect to TaskMesh Orchestrator at {args.url}", file=sys.stderr)
         sys.exit(1)
