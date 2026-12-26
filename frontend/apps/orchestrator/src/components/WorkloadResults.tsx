@@ -64,9 +64,8 @@ export const WorkloadResults: React.FC<WorkloadResultsProps> = ({ initialTaskId 
   const selectedTask = tasks.find((t) => t.id === selectedTaskId) || tasks[0] || null
 
   // Result parsing
-  const resultObj = selectedTask?.result || selectedTask || {}
-  const output = resultObj.output || {}
-  const metrics = resultObj.metrics || {}
+  const output = selectedTask?.result?.output || {}
+  const metrics = selectedTask?.result?.metrics || {}
   const timings = output.timings || {}
   const detections: any[] = Array.isArray(output.detections) ? output.detections : []
   const dominantColors: any[] = Array.isArray(output.dominant_colors) ? output.dominant_colors : []
@@ -735,7 +734,7 @@ export const WorkloadResults: React.FC<WorkloadResultsProps> = ({ initialTaskId 
                 color: '#e2e8f0',
               }}
             >
-              {JSON.stringify(output && Object.keys(output).length > 0 ? output : resultObj, null, 2)}
+              {JSON.stringify(output && Object.keys(output).length > 0 ? output : (selectedTask?.result || selectedTask || {}), null, 2)}
             </pre>
           </div>
         </div>
