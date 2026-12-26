@@ -12,6 +12,7 @@ export default defineConfig({
     },
   },
   server: {
+    host: '0.0.0.0',
     port: 5173,
     proxy: {
       '/v1': {
@@ -23,7 +24,6 @@ export default defineConfig({
   },
   build: {
     outDir: path.resolve(__dirname, '../../../taskmesh/orchestrator/static'),
-    emptyOutDir: false,
+    emptyOutDir: true,
   },
 })
-

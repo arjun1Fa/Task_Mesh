@@ -8,9 +8,11 @@ import {
   Play,
   CheckCircle2,
   AlertTriangle,
-  Zap
+  Zap,
+  Activity
 } from 'lucide-react'
 import type { Task, NodeProfile } from '@shared/types'
+import { CyberneticMeshWave } from './CyberneticMeshWave'
 
 interface BottomFeaturePanelsProps {
   tasks: Task[]
@@ -49,104 +51,121 @@ export const BottomFeaturePanels: React.FC<BottomFeaturePanelsProps> = ({
   // 3. Realistic System Health Metric (Operational Availability percentage)
   const onlineCount = nodes.filter((n) => n.status === 'online').length
   const totalCount = nodes.length
-  // Health % derived from online ratio and dispatch stability
-  const nodeAvailabilityPct = totalCount > 0 ? (onlineCount / totalCount) * 100 : 100
+  const nodeAvailabilityPct = totalCount > 0 ? (onlineCount / totalCount) * 100 : 0
   const isHealthy = clusterStatus.toLowerCase() === 'healthy' || clusterStatus.toLowerCase() === 'online'
-  const calculatedHealthPct = isHealthy
-    ? (nodeAvailabilityPct * 0.98 + (fairnessCv < 0.2 ? 2.0 : 0.5)).toFixed(1)
+  const calculatedHealthPct = totalCount === 0
+    ? '0.0'
+    : isHealthy
+    ? (nodeAvailabilityPct * 0.98 + (fairnessCv < 0.2 ? 0.7 : 0.2)).toFixed(1)
     : (nodeAvailabilityPct * 0.75).toFixed(1)
 
-  // Circular gauge calculations
   const healthNum = parseFloat(calculatedHealthPct)
-  const arcRadius = 42
-  const arcCirc = Math.PI * arcRadius // Semi-circle gauge (180 deg)
-  const arcDashoffset = arcCirc - (healthNum / 100) * arcCirc
 
   return (
-    <div className="grid grid-3" style={{ gap: '1.25rem', marginTop: '1.25rem' }}>
+    <div className="grid grid-3" style={{ gap: '1.25rem', marginTop: '1.35rem' }}>
       {/* ============================================================== */}
       {/* SECTION A: Inference Workloads                                 */}
       {/* ============================================================== */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <div
+        className="card"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.45rem' }}>
             <div
               style={{
-                width: 28,
-                height: 28,
-                borderRadius: 6,
+                width: 32,
+                height: 32,
+                borderRadius: 8,
                 backgroundColor: 'rgba(255, 51, 75, 0.15)',
-                border: '1px solid rgba(255, 51, 75, 0.3)',
+                border: '1px solid rgba(255, 51, 75, 0.35)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 color: '#ff334b',
+                boxShadow: '0 0 12px rgba(255, 51, 75, 0.25)',
               }}
             >
-              <Layers size={15} />
+              <Layers size={16} />
             </div>
-            <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               Inference Workloads
             </h3>
           </div>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: '1.4', marginBottom: '1rem' }}>
+          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: '1.45', marginBottom: '0.85rem' }}>
             Run AI models (e.g., YOLOv8n) with distributed offloading and result aggregation.
           </p>
         </div>
 
         {/* Premium Abstract 3D Model Inference Illustration */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0.5rem 0' }}>
-          <div style={{ position: 'relative', width: 140, height: 95, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="140" height="95" viewBox="0 0 140 95" fill="none">
+          <div style={{ position: 'relative', width: 150, height: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <svg width="150" height="100" viewBox="0 0 150 100" fill="none">
               <defs>
                 <radialGradient id="yoloGlow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#ff334b" stopOpacity="0.6" />
+                  <stop offset="0%" stopColor="#ff334b" stopOpacity="0.65" />
                   <stop offset="100%" stopColor="#ff334b" stopOpacity="0" />
                 </radialGradient>
                 <linearGradient id="yoloFaceTop" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#3d1822" />
+                  <stop offset="0%" stopColor="#451a26" />
                   <stop offset="100%" stopColor="#1a0f16" />
                 </linearGradient>
                 <linearGradient id="yoloFaceLeft" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#2a121c" />
+                  <stop offset="0%" stopColor="#2e131e" />
                   <stop offset="100%" stopColor="#0d080e" />
                 </linearGradient>
                 <linearGradient id="yoloFaceRight" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#361523" />
+                  <stop offset="0%" stopColor="#3c1626" />
                   <stop offset="100%" stopColor="#120a11" />
                 </linearGradient>
+                <filter id="yoloRedGlow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="2" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
               </defs>
 
               {/* Ambient Red Glow Halo */}
-              <ellipse cx="70" cy="62" rx="55" ry="20" fill="url(#yoloGlow)" />
-              <ellipse cx="70" cy="62" rx="48" ry="14" stroke="#ff334b" strokeWidth="1" strokeOpacity="0.4" strokeDasharray="3 3" />
+              <ellipse cx="75" cy="68" rx="60" ry="22" fill="url(#yoloGlow)" />
+              <ellipse cx="75" cy="68" rx="52" ry="16" stroke="#ff334b" strokeWidth="1.2" strokeOpacity="0.5" strokeDasharray="4 3" />
 
-              {/* Bottom Base Pedestal Isometric Plate */}
-              <polygon points="70,52 110,64 70,76 30,64" fill="url(#yoloFaceTop)" stroke="#ff334b" strokeWidth="1" strokeOpacity="0.6" />
-              <polygon points="30,64 70,76 70,84 30,72" fill="url(#yoloFaceLeft)" stroke="#ff334b" strokeWidth="0.8" strokeOpacity="0.5" />
-              <polygon points="70,76 110,64 110,72 70,84" fill="url(#yoloFaceRight)" stroke="#ff334b" strokeWidth="0.8" strokeOpacity="0.5" />
+              {/* Base Pedestal Laser Grid */}
+              <polygon points="75,54 118,68 75,82 32,68" fill="url(#yoloFaceTop)" stroke="#ff334b" strokeWidth="1.2" strokeOpacity="0.7" />
+              <polygon points="32,68 75,82 75,90 32,76" fill="url(#yoloFaceLeft)" stroke="#ff334b" strokeWidth="1" strokeOpacity="0.5" />
+              <polygon points="75,82 118,68 118,76 75,90" fill="url(#yoloFaceRight)" stroke="#ff334b" strokeWidth="1" strokeOpacity="0.5" />
 
-              {/* Top Floating Core Block */}
-              <polygon points="70,18 102,28 70,38 38,28" fill="url(#yoloFaceTop)" stroke="#ff334b" strokeWidth="1.5" />
-              <polygon points="38,28 70,38 70,56 38,46" fill="url(#yoloFaceLeft)" stroke="#ff334b" strokeWidth="1" />
-              <polygon points="70,38 102,28 102,46 70,56" fill="url(#yoloFaceRight)" stroke="#ff334b" strokeWidth="1" />
+              {/* Floating Monolithic Model Core */}
+              <g transform="translate(0, -6)">
+                <polygon points="75,20 110,32 75,44 40,32" fill="url(#yoloFaceTop)" stroke="#ff334b" strokeWidth="1.8" filter="url(#yoloRedGlow)" />
+                <polygon points="40,32 75,44 75,64 40,52" fill="url(#yoloFaceLeft)" stroke="#ff334b" strokeWidth="1.4" />
+                <polygon points="75,44 110,32 110,52 75,64" fill="url(#yoloFaceRight)" stroke="#ff334b" strokeWidth="1.4" />
 
-              {/* YOLOv8n Label on Left Face */}
-              <text
-                x="52"
-                y="48"
-                fill="#ffffff"
-                fontSize="7.5"
-                fontFamily="var(--font-mono)"
-                fontWeight="700"
-                transform="rotate(14 52 48) skewX(-20)"
-                letterSpacing="0.05em"
-              >
-                YOLOv8n
-              </text>
+                {/* YOLOv8n Neon Text on Left Face */}
+                <text
+                  x="48"
+                  y="53"
+                  fill="#ff334b"
+                  fontSize="8.5"
+                  fontFamily="var(--font-mono)"
+                  fontWeight="800"
+                  letterSpacing="0.06em"
+                  transform="rotate(15 48 53) skewX(-18)"
+                  filter="url(#yoloRedGlow)"
+                >
+                  YOLOv8n
+                </text>
 
-              {/* Status Indicator Pip */}
-              <circle cx="86" cy="40" r="1.8" fill={isYoloReady ? '#10b981' : '#f59e0b'} />
+                {/* Status Indicator Pip */}
+                <circle cx="92" cy="45" r="2.2" fill={isYoloReady ? '#10b981' : '#f59e0b'} />
+              </g>
             </svg>
           </div>
         </div>
@@ -158,40 +177,52 @@ export const BottomFeaturePanels: React.FC<BottomFeaturePanelsProps> = ({
             {isYoloReady ? 'YOLOv8 Ready' : 'Standby'}
           </span>
         </div>
+
+        <CyberneticMeshWave />
       </div>
 
       {/* ============================================================== */}
       {/* SECTION B: Task Flow (Live)                                    */}
       {/* ============================================================== */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <div
+        className="card"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.45rem' }}>
             <div
               style={{
-                width: 28,
-                height: 28,
-                borderRadius: 6,
+                width: 32,
+                height: 32,
+                borderRadius: 8,
                 backgroundColor: 'rgba(255, 51, 75, 0.15)',
-                border: '1px solid rgba(255, 51, 75, 0.3)',
+                border: '1px solid rgba(255, 51, 75, 0.35)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 color: '#ff334b',
+                boxShadow: '0 0 12px rgba(255, 51, 75, 0.25)',
               }}
             >
-              <Zap size={15} />
+              <Zap size={16} />
             </div>
-            <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               Task Flow (Live)
             </h3>
           </div>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: '1.4', marginBottom: '1.25rem' }}>
+          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: '1.45', marginBottom: '1.15rem' }}>
             Real-time lifecycle of submitted tasks across the compute mesh.
           </p>
         </div>
 
         {/* Animated Connected Task Lifecycle Stepper */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 0' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 0' }}>
           {stages.map((st, i) => {
             const Icon = st.icon
             const isLast = i === stages.length - 1
@@ -202,32 +233,32 @@ export const BottomFeaturePanels: React.FC<BottomFeaturePanelsProps> = ({
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.45rem' }}>
                   <div
                     style={{
-                      width: 34,
-                      height: 34,
+                      width: 36,
+                      height: 36,
                       borderRadius: '50%',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       backgroundColor: isHighlight
-                        ? 'rgba(255, 51, 75, 0.2)'
+                        ? 'rgba(255, 51, 75, 0.25)'
                         : st.active
                         ? 'rgba(255, 255, 255, 0.05)'
                         : 'rgba(255, 255, 255, 0.02)',
                       border: isHighlight
-                        ? '1.5px solid #ff334b'
+                        ? '1.8px solid #ff334b'
                         : st.active
-                        ? '1px solid rgba(255, 51, 75, 0.4)'
+                        ? '1.2px solid rgba(255, 51, 75, 0.45)'
                         : '1px solid var(--border-subtle)',
                       color: isHighlight ? '#ff334b' : st.active ? '#ffa8b4' : 'var(--text-muted)',
-                      boxShadow: isHighlight ? '0 0 12px rgba(255, 51, 75, 0.4)' : undefined,
+                      boxShadow: isHighlight ? '0 0 14px rgba(255, 51, 75, 0.5)' : undefined,
                       transition: 'all 0.2s ease',
                     }}
                   >
-                    <Icon size={14} />
+                    <Icon size={15} />
                   </div>
                   <span
                     style={{
-                      fontSize: '0.68rem',
+                      fontSize: '0.7rem',
                       fontWeight: 600,
                       color: isHighlight ? '#ffffff' : 'var(--text-secondary)',
                     }}
@@ -237,20 +268,16 @@ export const BottomFeaturePanels: React.FC<BottomFeaturePanelsProps> = ({
                 </div>
 
                 {!isLast && (
-                  <div style={{ flex: 1, height: 2, margin: '0 4px', marginBottom: '18px', position: 'relative' }}>
-                    {/* SVG Dotted / Flowing Connector Line */}
-                    <svg width="100%" height="2" style={{ display: 'block', overflow: 'visible' }}>
+                  <div style={{ flex: 1, height: 2, display: 'flex', alignItems: 'center', margin: '0 4px', marginBottom: '1.2rem' }}>
+                    <svg width="100%" height="4" viewBox="0 0 40 4" preserveAspectRatio="none">
                       <line
                         x1="0"
-                        y1="1"
-                        x2="100%"
-                        y2="1"
+                        y1="2"
+                        x2="40"
+                        y2="2"
                         stroke={st.active ? '#ff334b' : 'rgba(255, 255, 255, 0.1)'}
-                        strokeWidth="1.5"
+                        strokeWidth="1.8"
                         strokeDasharray={st.active ? '4 3' : undefined}
-                        style={{
-                          animation: st.active ? 'flowDash 1.2s linear infinite' : undefined,
-                        }}
                       />
                     </svg>
                   </div>
@@ -267,60 +294,82 @@ export const BottomFeaturePanels: React.FC<BottomFeaturePanelsProps> = ({
             {hasRunning ? 'Dispatching active' : hasPending ? 'Tasks queued' : 'Mesh idle / ready'}
           </span>
         </div>
+
+        <CyberneticMeshWave />
       </div>
 
       {/* ============================================================== */}
       {/* SECTION C: System Health                                       */}
       {/* ============================================================== */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <div
+        className="card"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.45rem' }}>
             <div
               style={{
-                width: 28,
-                height: 28,
-                borderRadius: 6,
+                width: 32,
+                height: 32,
+                borderRadius: 8,
                 backgroundColor: 'rgba(255, 51, 75, 0.15)',
-                border: '1px solid rgba(255, 51, 75, 0.3)',
+                border: '1px solid rgba(255, 51, 75, 0.35)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 color: '#ff334b',
+                boxShadow: '0 0 12px rgba(255, 51, 75, 0.25)',
               }}
             >
-              <Activity size={15} />
+              <Activity size={16} />
             </div>
-            <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               System Health
             </h3>
           </div>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: '1.4', marginBottom: '0.5rem' }}>
+          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: '1.45', marginBottom: '0.5rem' }}>
             Cluster stability, node health, and orchestrator status at a glance.
           </p>
         </div>
 
         {/* Circular Semi-Arc Health Gauge */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '0.5rem 0' }}>
-          <div style={{ position: 'relative', width: 120, height: 75, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="120" height="75" viewBox="0 0 120 75">
+          <div style={{ position: 'relative', width: 130, height: 80, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <svg width="130" height="80" viewBox="0 0 130 80">
+              <defs>
+                <filter id="healthGlow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="3" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+
               {/* Background Arc */}
               <path
-                d="M 15 65 A 45 45 0 0 1 105 65"
+                d="M 15 70 A 50 50 0 0 1 115 70"
                 fill="none"
                 stroke="rgba(255, 255, 255, 0.08)"
-                strokeWidth="8"
+                strokeWidth="10"
                 strokeLinecap="round"
               />
               {/* Emerald Active Arc */}
               <path
-                d="M 15 65 A 45 45 0 0 1 105 65"
+                d="M 15 70 A 50 50 0 0 1 115 70"
                 fill="none"
                 stroke="#10b981"
-                strokeWidth="8"
-                strokeDasharray={`${(healthNum / 100) * 141.37} 141.37`}
+                strokeWidth="10"
+                strokeDasharray={`${(healthNum / 100) * 157.08} 157.08`}
                 strokeLinecap="round"
+                filter="url(#healthGlow)"
                 style={{
-                  filter: 'drop-shadow(0 0 6px rgba(16, 185, 129, 0.5))',
                   transition: 'stroke-dasharray 0.4s ease',
                 }}
               />
@@ -339,10 +388,10 @@ export const BottomFeaturePanels: React.FC<BottomFeaturePanelsProps> = ({
                 justifyContent: 'center',
               }}
             >
-              <span className="mono" style={{ fontSize: '1.35rem', fontWeight: 800, color: '#ffffff', lineHeight: 1 }}>
+              <span className="mono" style={{ fontSize: '1.45rem', fontWeight: 800, color: '#ffffff', lineHeight: 1 }}>
                 {calculatedHealthPct}%
               </span>
-              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '3px', fontWeight: 600 }}>
                 Health Score
               </span>
             </div>
@@ -356,6 +405,8 @@ export const BottomFeaturePanels: React.FC<BottomFeaturePanelsProps> = ({
             {clusterStatus.toUpperCase()}
           </span>
         </div>
+
+        <CyberneticMeshWave />
       </div>
     </div>
   )

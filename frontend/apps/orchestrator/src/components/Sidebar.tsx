@@ -13,6 +13,8 @@ import {
   Users,
   Sliders,
   FileText,
+  Layers,
+  Sparkles,
 } from 'lucide-react'
 
 export type OrchestratorPage =
@@ -21,6 +23,7 @@ export type OrchestratorPage =
   | 'live_allocation'
   | 'queue'
   | 'history'
+  | 'results'
   | 'scheduling'
   | 'network'
   | 'logs'
@@ -64,8 +67,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'overview', label: 'Cluster Overview', icon: LayoutDashboard },
         { id: 'nodes', label: 'Cluster Nodes', icon: Server, badge: nodeCount > 0 ? nodeCount : undefined },
         { id: 'live_allocation', label: 'Live Task Allocation', icon: GitBranch },
-        { id: 'queue', label: 'Task Queue', icon: ListFilter, badge: pendingTasksCount > 0 ? pendingTasksCount : 4, badgeColor: 'badge-red' },
+        { id: 'queue', label: 'Task Queue', icon: ListFilter, badge: pendingTasksCount > 0 ? pendingTasksCount : undefined, badgeColor: 'badge-red' },
         { id: 'history', label: 'Task History', icon: History },
+        { id: 'results', label: 'Inference Results', icon: Sparkles },
       ],
     },
     {

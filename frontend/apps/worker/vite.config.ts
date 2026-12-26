@@ -12,6 +12,7 @@ export default defineConfig({
     },
   },
   server: {
+    host: '0.0.0.0',
     port: 5174,
     proxy: {
       '/api/worker': {
@@ -22,7 +23,6 @@ export default defineConfig({
   },
   build: {
     outDir: path.resolve(__dirname, '../../../taskmesh/node/static'),
-    emptyOutDir: false,
+    emptyOutDir: true,
   },
 })
-

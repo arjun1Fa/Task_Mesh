@@ -74,7 +74,7 @@ export const SystemConfig: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {can('config:manage') && (
+          {can('system.configure') && (
             <>
               {isEditing ? (
                 <>

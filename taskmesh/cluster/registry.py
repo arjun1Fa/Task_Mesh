@@ -83,12 +83,43 @@ class NodeRegistry:
                 node.telemetry = telemetry
                 node.last_telemetry = utc_now()
 
-    async def mark_offline(self, node_id: str) -> None:
+    async def mark_offline(self, node_id: str, expected_ws: Optional[Any] = None) -> bool:
+        """Marks a node OFFLINE and removes its socket.
+
+        If ``expected_ws`` is provided, refuses to mark the node offline when a
+        different WebSocket connection is currently registered for ``node_id``.
+        Returns True only if the node actually transitioned to OFFLINE.
+        """
+        async with self._lock:
+            if expected_ws is not None and self._sockets.get(node_id) is not expected_ws:
+                return False
+            self._sockets.pop(node_id, None)
+            node = self._nodes.get(node_id)
+            if not node:
+                return False
+            if node.status == NodeStatus.OFFLINE:
+                return False
+            node.status = NodeStatus.OFFLINE
+            return True
+
+    async def record_task_outcome(
+        self,
+        node_id: str,
+        success: bool,
+        performance_multiplier: Optional[float] = None,
+    ) -> Optional[NodeProfile]:
+        """Atomically records a completed/failed task outcome on the live NodeProfile."""
         async with self._lock:
             node = self._nodes.get(node_id)
-            if node:
-                node.status = NodeStatus.OFFLINE
-            self._sockets.pop(node_id, None)
+            if not node:
+                return None
+            if success:
+                node.total_completed += 1
+            else:
+                node.total_failed += 1
+            if performance_multiplier is not None:
+                node.performance_multiplier = float(performance_multiplier)
+            return node.model_copy()
 
     async def set_draining(self, node_id: str) -> None:
         async with self._lock:

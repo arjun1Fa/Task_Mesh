@@ -23,66 +23,94 @@ export const ClusterCapacity: React.FC<ClusterCapacityProps> = ({
   const ramPct = totalRamGb > 0 ? Math.round((usedRamGb / totalRamGb) * 100) : 0
   const slotsPct = totalSlots > 0 ? Math.round((activeSlots / totalSlots) * 100) : 0
 
-  // SVG Circular Ring parameters
-  const size = 120
-  const strokeW = 10
-  const radius = (size - strokeW) / 2
-  const circ = 2 * Math.PI * radius
-  const cpuStrokeDash = (cpuPct / 100) * circ
+  const size = 130
+  const center = size / 2
+
+  // Ring 1 (Outer - CPU, Red)
+  const r1 = 52
+  const circ1 = 2 * Math.PI * r1
+  const dash1 = (Math.min(100, Math.max(0, cpuPct)) / 100) * circ1
+
+  // Ring 2 (Middle - RAM, Violet)
+  const r2 = 42
+  const circ2 = 2 * Math.PI * r2
+  const dash2 = (Math.min(100, Math.max(0, ramPct)) / 100) * circ2
+
+  // Ring 3 (Inner - Slots, Cyan)
+  const r3 = 32
+  const circ3 = 2 * Math.PI * r3
+  const dash3 = (Math.min(100, Math.max(0, slotsPct)) / 100) * circ3
 
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-      <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.75rem' }}>
+      <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.85rem' }}>
         Cluster Capacity
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flex: 1 }}>
-        {/* Multi-layered Circular Progress Gauge */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1.25rem', flex: 1 }}>
+        {/* Concentric Multi-Ring Donut Gauge */}
         <div style={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
           <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-            {/* Background Track Ring */}
-            <circle
-              cx={size / 2}
-              cy={size / 2}
-              r={radius}
-              fill="none"
-              stroke="rgba(255, 255, 255, 0.06)"
-              strokeWidth={strokeW}
-            />
+            <defs>
+              <filter id="capacityGlow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="2.5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
 
-            {/* Neon Red CPU Utilization Arc */}
+            {/* Background Tracks */}
+            <circle cx={center} cy={center} r={r1} fill="none" stroke="rgba(255, 255, 255, 0.05)" strokeWidth={7} />
+            <circle cx={center} cy={center} r={r2} fill="none" stroke="rgba(255, 255, 255, 0.05)" strokeWidth={6} />
+            <circle cx={center} cy={center} r={r3} fill="none" stroke="rgba(255, 255, 255, 0.05)" strokeWidth={5} />
+
+            {/* Outer Ring: CPU (Neon Red) */}
             <circle
-              cx={size / 2}
-              cy={size / 2}
-              r={radius}
+              cx={center}
+              cy={center}
+              r={r1}
               fill="none"
               stroke="#ff334b"
-              strokeWidth={strokeW}
-              strokeDasharray={`${cpuStrokeDash} ${circ - cpuStrokeDash}`}
-              strokeDashoffset={circ / 4}
+              strokeWidth={7}
+              strokeDasharray={`${dash1} ${circ1 - dash1}`}
+              strokeDashoffset={circ1 / 4}
               strokeLinecap="round"
-              style={{
-                filter: 'drop-shadow(0 0 6px rgba(255, 51, 75, 0.5))',
-                transition: 'stroke-dasharray 0.4s ease',
-              }}
+              filter="url(#capacityGlow)"
+              style={{ transition: 'stroke-dasharray 0.4s ease' }}
             />
 
-            {/* Inner Cyan/Violet Accent Ring */}
+            {/* Middle Ring: RAM (Violet) */}
             <circle
-              cx={size / 2}
-              cy={size / 2}
-              r={radius - 12}
+              cx={center}
+              cy={center}
+              r={r2}
+              fill="none"
+              stroke="#a855f7"
+              strokeWidth={6}
+              strokeDasharray={`${dash2} ${circ2 - dash2}`}
+              strokeDashoffset={circ2 / 4}
+              strokeLinecap="round"
+              style={{ transition: 'stroke-dasharray 0.4s ease' }}
+            />
+
+            {/* Inner Ring: Slots (Cyan) */}
+            <circle
+              cx={center}
+              cy={center}
+              r={r3}
               fill="none"
               stroke="#06b6d4"
-              strokeWidth={4}
-              strokeDasharray={`${(ramPct / 100) * (2 * Math.PI * (radius - 12))} ${2 * Math.PI * (radius - 12)}`}
-              strokeDashoffset={(2 * Math.PI * (radius - 12)) / 4}
+              strokeWidth={5}
+              strokeDasharray={`${dash3} ${circ3 - dash3}`}
+              strokeDashoffset={circ3 / 4}
               strokeLinecap="round"
-              strokeOpacity={0.8}
+              style={{ transition: 'stroke-dasharray 0.4s ease' }}
             />
           </svg>
 
-          {/* Centered Node Count */}
+          {/* Centered Total Nodes Label */}
           <div
             style={{
               position: 'absolute',
@@ -94,21 +122,21 @@ export const ClusterCapacity: React.FC<ClusterCapacityProps> = ({
               textAlign: 'center',
             }}
           >
-            <span className="mono" style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1 }}>
+            <span className="mono" style={{ fontSize: '1.45rem', fontWeight: 800, color: '#ffffff', lineHeight: 1 }}>
               {totalNodes}
             </span>
-            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginTop: '2px' }}>
+            <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '2px', fontWeight: 600 }}>
               Nodes
             </span>
           </div>
         </div>
 
-        {/* Legend Metrics List */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', flex: 1, minWidth: 140 }}>
+        {/* Legend Metrics List with Exact Percentages */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', flex: 1, minWidth: 150 }}>
           {/* CPU Allocation */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.76rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#ff334b', flexShrink: 0 }} />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.78rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#ff334b', flexShrink: 0, boxShadow: '0 0 6px #ff334b' }} />
               <span style={{ color: 'var(--text-secondary)' }}>CPU ({usedCpuCores}/{totalCpuCores})</span>
             </div>
             <span className="mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -117,9 +145,9 @@ export const ClusterCapacity: React.FC<ClusterCapacityProps> = ({
           </div>
 
           {/* RAM Allocation */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.76rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#a855f7', flexShrink: 0 }} />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.78rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#a855f7', flexShrink: 0, boxShadow: '0 0 6px #a855f7' }} />
               <span style={{ color: 'var(--text-secondary)' }}>RAM ({usedRamGb}/{totalRamGb} GB)</span>
             </div>
             <span className="mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -128,9 +156,9 @@ export const ClusterCapacity: React.FC<ClusterCapacityProps> = ({
           </div>
 
           {/* Slots Allocation */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.76rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#06b6d4', flexShrink: 0 }} />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.78rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#06b6d4', flexShrink: 0, boxShadow: '0 0 6px #06b6d4' }} />
               <span style={{ color: 'var(--text-secondary)' }}>Slots ({activeSlots}/{totalSlots})</span>
             </div>
             <span className="mono" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>

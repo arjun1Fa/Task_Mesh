@@ -1,6 +1,7 @@
 """FastAPI server and routes for the TaskMesh Orchestrator."""
 
 from contextlib import asynccontextmanager
+import hmac
 import json
 import logging
 import os
@@ -75,6 +76,7 @@ class ClusterHealthResponse(BaseModel):
     dlq_tasks: int
     fairness_cv: float
     scheduler_mode: str
+    dispatch_paused: bool = False
 
 
 def create_app(
@@ -141,7 +143,7 @@ def create_app(
             return None
 
         # Support cluster join_token as service token for internal nodes and recovery
-        if token == rt.config.join_token:
+        if hmac.compare_digest(token, rt.config.join_token):
             return TokenPayload(
                 username="cluster-service",
                 role=UserRole.SUPER_ADMIN,
@@ -413,7 +415,7 @@ def create_app(
     async def upload_task_annotated_image(task_id: str, request: Request) -> Dict[str, Any]:
         """Allows worker node or authorized operator to upload the annotated output image artifact."""
         token_hdr = request.headers.get("X-Node-Token", "")
-        if token_hdr != rt.config.join_token:
+        if not hmac.compare_digest(token_hdr, rt.config.join_token):
             auth_payload = get_token_payload(request)
             if not auth_payload or not rt.auth.check_permission(auth_payload, "tasks.submit"):
                 raise HTTPException(status_code=401, detail="Unauthorized artifact upload")
@@ -544,6 +546,7 @@ def create_app(
             dlq_tasks=len(dlq_items),
             fairness_cv=fairness,
             scheduler_mode=rt.config.scheduler_mode.value,
+            dispatch_paused=rt._dispatch_paused,
         )
 
     @app.get("/v1/cluster/health", response_model=ClusterHealthResponse)
@@ -879,6 +882,11 @@ def create_app(
     # REST API Routes: Primary / Standby Replication & Failover
     # ---------------------------------------------------------
 
+    @app.get("/v1/cluster/leader")
+    async def get_cluster_leader(request: Request) -> Dict[str, Any]:
+        require_permission(request, "cluster.view")
+        return rt.get_leader_info()
+
     @app.get("/v1/standby/snapshot")
     async def get_standby_snapshot(request: Request) -> Dict[str, Any]:
         require_permission(request, "recovery.view")
@@ -887,10 +895,16 @@ def create_app(
     @app.get("/v1/standby/status")
     async def get_standby_status(request: Request) -> Dict[str, Any]:
         require_permission(request, "recovery.view")
+        leader_info = rt.get_leader_info()
         return {
             "standby_mode": rt.config.standby_mode,
             "primary_url": rt.config.primary_url,
             "snapshot_interval_seconds": rt.config.snapshot_interval_seconds,
+            "epoch": leader_info["epoch"],
+            "leader_url": leader_info["leader_url"],
+            "peer_urls": leader_info["peer_urls"],
+            "quorum_size": leader_info["quorum_size"],
+            "has_quorum": leader_info["has_quorum"],
         }
 
     @app.post("/v1/standby/promote")
@@ -931,7 +945,7 @@ def create_app(
             reg_payload = RegisterNodePayload.model_validate(reg_msg.payload)
 
             # Authenticate join token
-            if reg_payload.token != rt.config.join_token:
+            if not hmac.compare_digest(reg_payload.token, rt.config.join_token):
                 logger.warning(f"Node [{reg_payload.node_id}] failed authentication join token")
                 ack = ProtocolMessage(
                     message_type=MessageType.REGISTER_ACK,
@@ -939,6 +953,25 @@ def create_app(
                 )
                 await websocket.send_text(json.dumps(ack.model_dump(mode="json")))
                 await websocket.close(code=1008, reason="Invalid join token")
+                return
+
+            # Reject worker registration when this orchestrator is in standby mode
+            if rt.config.standby_mode:
+                logger.info(
+                    f"Rejecting worker [{reg_payload.node_id}]: orchestrator is in standby mode "
+                    f"(leader={rt.current_leader_url})"
+                )
+                ack = ProtocolMessage(
+                    message_type=MessageType.REGISTER_ACK,
+                    payload=RegisterAckPayload(
+                        node_id=reg_payload.node_id,
+                        accepted=False,
+                        message="Orchestrator is in standby mode",
+                        leader_url=rt.current_leader_url,
+                    ).model_dump(mode="json"),
+                )
+                await websocket.send_text(json.dumps(ack.model_dump(mode="json")))
+                await websocket.close(code=1013, reason="Orchestrator is in standby mode")
                 return
 
             node_id = reg_payload.node_id
@@ -981,24 +1014,30 @@ def create_app(
 
         except WebSocketDisconnect:
             if node_id:
-                logger.warning(f"Node [{node_id}] disconnected")
-                await rt.registry.mark_offline(node_id)
-                await rt._recover_tasks_for_failed_node(node_id)
-                await rt.events.broadcast(
-                    event_type="node.disconnected",
-                    data={"node_id": node_id, "status": NodeStatus.OFFLINE.value},
-                    entity_id=node_id,
-                )
+                did_transition = await rt.registry.mark_offline(node_id, expected_ws=websocket)
+                if did_transition:
+                    logger.warning(f"Node [{node_id}] disconnected")
+                    await rt._recover_tasks_for_failed_node(node_id)
+                    await rt.events.broadcast(
+                        event_type="node.disconnected",
+                        data={"node_id": node_id, "status": NodeStatus.OFFLINE.value},
+                        entity_id=node_id,
+                    )
+                else:
+                    logger.info(f"Ignoring stale disconnect for node [{node_id}] (superseded or already offline)")
         except Exception as e:
             logger.error(f"WebSocket error for node [{node_id}]: {e}", exc_info=True)
             if node_id:
-                await rt.registry.mark_offline(node_id)
-                await rt._recover_tasks_for_failed_node(node_id)
-                await rt.events.broadcast(
-                    event_type="node.disconnected",
-                    data={"node_id": node_id, "status": NodeStatus.OFFLINE.value, "error": str(e)},
-                    entity_id=node_id,
-                )
+                did_transition = await rt.registry.mark_offline(node_id, expected_ws=websocket)
+                if did_transition:
+                    await rt._recover_tasks_for_failed_node(node_id)
+                    await rt.events.broadcast(
+                        event_type="node.disconnected",
+                        data={"node_id": node_id, "status": NodeStatus.OFFLINE.value, "error": str(e)},
+                        entity_id=node_id,
+                    )
+                else:
+                    logger.info(f"Ignoring stale WebSocket error for node [{node_id}] (superseded or already offline)")
 
     # ---------------------------------------------------------
     # WebSocket Endpoint: Real-Time Dashboard Events Hub
@@ -1019,7 +1058,7 @@ def create_app(
 
         payload = None
         if token:
-            if token == rt.config.join_token:
+            if hmac.compare_digest(token, rt.config.join_token):
                 payload = TokenPayload(
                     username="cluster-service",
                     role=UserRole.SUPER_ADMIN,

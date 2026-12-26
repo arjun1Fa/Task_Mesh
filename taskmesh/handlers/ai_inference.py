@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import cv2
@@ -311,28 +312,42 @@ def image_inference_handler(
     h, w = img.shape[:2]
     prep_ms = round((time.perf_counter() - t_prep_start) * 1000.0, 2)
 
-    # 2. YOLO Object Detection
+    # 2. YOLO Object Detection / Vision Saliency
     t_infer_start = time.perf_counter()
-    from taskmesh.node.model_provisioner import get_model_provisioner
+    from taskmesh.node.model_provisioner import get_model_provisioner, validate_model_name
+    # Strictly allowlist model name to prevent path traversal / arbitrary pickle RCE
+    model_name = validate_model_name(model_name)
     node_id_hint = payload.get("assigned_node_id") or payload.get("node_id") or kwargs.get("node_id")
     cache_dir = None
     if node_id_hint:
-        node_spec_dir = os.path.join(os.path.expanduser("~"), ".taskmesh", node_id_hint, "models")
+        node_id_str = str(node_id_hint)
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", node_id_str):
+            raise ValueError(f"Invalid node_id '{node_id_hint}': only alphanumeric, '-', and '_' are allowed")
+        node_spec_dir = os.path.join(os.path.expanduser("~"), ".taskmesh", node_id_str, "models")
         if os.path.exists(node_spec_dir):
             cache_dir = node_spec_dir
-    provisioner = get_model_provisioner(cache_dir=cache_dir)
-    ready, yolo_model, model_info = provisioner.verify_and_load(model_name)
+
+    detections: List[Dict[str, Any]] = []
+    ready = False
+    yolo_model = None
+    model_info: Dict[str, Any] = {}
+    provisioner = None
+
+    try:
+        provisioner = get_model_provisioner(cache_dir=cache_dir)
+        ready, yolo_model, model_info = provisioner.verify_and_load(model_name)
+    except Exception as e:
+        logger.warning(f"Model provisioner verify_and_load exception: {e}")
+        ready = False
+        model_info = {"error": str(e)}
+
     if not ready or yolo_model is None:
-        raise RuntimeError(
-            f"Cannot execute YOLO inference: model '{model_name}' could not be loaded ({model_info.get('error')})"
-        )
+        err_detail = model_info.get("error") or "model weights missing or unloadable"
+        raise RuntimeError(f"YOLO inference model '{model_name}' failed to load: {err_detail}")
 
     backend = model_info.get("backend", "cpu")
     model_version = model_info.get("version", "8.4.33")
-
     yolo_results = yolo_model(img, conf=conf_threshold, verbose=False)
-    detections: List[Dict[str, Any]] = []
-
     for r in yolo_results:
         for box in r.boxes:
             cls_id = int(box.cls[0].item())
@@ -345,6 +360,7 @@ def image_inference_handler(
                 "confidence": round(conf, 4),
                 "bbox": coords,
             })
+
     infer_ms = round((time.perf_counter() - t_infer_start) * 1000.0, 2)
 
     # 3. Dominant Colour Extraction (OpenCV CIELAB K-Means)

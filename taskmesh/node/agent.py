@@ -2,10 +2,11 @@
 
 import asyncio
 from collections import deque
+from datetime import datetime, timezone
 import json
 import logging
 import secrets
-from typing import Optional
+from typing import Any, Optional
 import websockets
 
 from taskmesh.core.config import NodeConfig
@@ -45,6 +46,32 @@ from taskmesh.protocol.messages import (
 logger = logging.getLogger("taskmesh.node")
 
 
+def to_http_base_url(url: str) -> str:
+    """Converts a ws(s):// or http(s):// orchestrator URL to its HTTP base URL."""
+    base = url.strip().rstrip("/")
+    if base.startswith("ws://"):
+        base = "http://" + base[5:]
+    elif base.startswith("wss://"):
+        base = "https://" + base[6:]
+    if "/v1/ws" in base:
+        base = base.split("/v1/ws")[0]
+    return base.rstrip("/")
+
+
+def to_ws_nodes_url(url: str) -> str:
+    """Converts an http(s):// or ws(s):// orchestrator URL to its /v1/ws/nodes URL."""
+    base = url.strip().rstrip("/")
+    if base.startswith("http://"):
+        base = "ws://" + base[7:]
+    elif base.startswith("https://"):
+        base = "wss://" + base[8:]
+    if not base.endswith("/v1/ws/nodes"):
+        if "/v1/ws" in base:
+            base = base.split("/v1/ws")[0]
+        base = base.rstrip("/") + "/v1/ws/nodes"
+    return base
+
+
 class NodeAgent:
     """TaskMesh compute node agent communicating over WebSocket with Orchestrator."""
 
@@ -55,6 +82,8 @@ class NodeAgent:
         self.status = NodeStatus.ONLINE
         self.is_running = False
         self._ws: Optional[websockets.WebSocketClientProtocol] = None
+        self._active_orchestrator_url: Optional[str] = None
+        self._last_discovery_saw_endpoint: bool = False
         self._seq_num = 0
         self.security = SecurityManager(secret_key=self.config.join_token, secure_mode=self.config.secure_mode)
 
@@ -156,6 +185,66 @@ class NodeAgent:
                 self.capabilities.supported_handlers.remove("image_inference")
 
 
+    async def _discover_active_leader_ws_url(self, client: Optional[Any] = None) -> Optional[str]:
+        """Probes candidate orchestrator peers to find the active Primary's WS URL."""
+        candidates = list(self.config.orchestrator_urls) if self.config.orchestrator_urls else [
+            self.config.orchestrator_url
+        ]
+        if not self.config.orchestrator_urls and self.config.standby_url and self.config.standby_url not in candidates:
+            candidates.append(self.config.standby_url)
+
+        http_bases: list[str] = []
+        for c in candidates:
+            b = to_http_base_url(c)
+            if b and b not in http_bases:
+                http_bases.append(b)
+
+        async def _probe_with(http_client: Any) -> Optional[str]:
+            async def _probe_one(base: str) -> Optional[tuple[str, dict]]:
+                try:
+                    resp = await http_client.get(f"{base}/v1/cluster/leader")
+                    if resp.status_code == 200:
+                        return (base, resp.json())
+                except Exception:
+                    return None
+                return None
+
+            results = await asyncio.gather(*[_probe_one(b) for b in http_bases], return_exceptions=True)
+            saw_endpoint = False
+            primaries: list[tuple[int, str]] = []
+            hinted: list[tuple[int, str]] = []
+
+            for r in results:
+                if not isinstance(r, tuple) or len(r) != 2:
+                    continue
+                base, info = r
+                if not isinstance(info, dict):
+                    continue
+                saw_endpoint = True
+                epoch = int(info.get("epoch", 0))
+                if info.get("role") == "primary":
+                    leader_http = info.get("leader_url") or info.get("advertise_url") or base
+                    primaries.append((epoch, to_ws_nodes_url(leader_http)))
+                elif info.get("leader_url"):
+                    hinted.append((epoch, to_ws_nodes_url(str(info["leader_url"]))))
+
+            self._last_discovery_saw_endpoint = saw_endpoint
+            if primaries:
+                _, winner_ws = max(primaries, key=lambda item: item[0])
+                return winner_ws
+            if hinted:
+                _, hint_ws = max(hinted, key=lambda item: item[0])
+                return hint_ws
+            return None
+
+        if client is not None:
+            return await _probe_with(client)
+
+        import httpx
+        headers = {"Authorization": f"Bearer {self.config.join_token}"}
+        async with httpx.AsyncClient(timeout=1.5, headers=headers) as http_client:
+            return await _probe_with(http_client)
+
     async def start(self) -> None:
         self.is_running = True
         if self.config.enable_discovery:
@@ -177,25 +266,47 @@ class NodeAgent:
                 name="worker_console_server",
             )
 
-        urls = [self.config.orchestrator_url]
-        if self.config.standby_url and self.config.standby_url not in urls:
-            urls.append(self.config.standby_url)
+        use_leader_discovery = len(self.config.orchestrator_urls) > 0
+        if use_leader_discovery:
+            urls = [to_ws_nodes_url(u) for u in self.config.orchestrator_urls]
+        else:
+            urls = [self.config.orchestrator_url]
+            if self.config.standby_url and self.config.standby_url not in urls:
+                urls.append(self.config.standby_url)
         url_idx = 0
-        logger.info(f"Starting TaskMesh Node Agent [{self.node_id}] targeting {urls}")
+        logger.info(
+            f"Starting TaskMesh Node Agent [{self.node_id}] targeting {urls} "
+            f"(leader_discovery={use_leader_discovery})"
+        )
 
         while self.is_running:
-            target_url = urls[url_idx % len(urls)]
+            if use_leader_discovery:
+                discovered_url = await self._discover_active_leader_ws_url()
+                if discovered_url:
+                    target_url = discovered_url
+                elif self._last_discovery_saw_endpoint:
+                    logger.info("No active Primary elected yet (election in progress); retrying in 1.0s...")
+                    await asyncio.sleep(1.0)
+                    continue
+                else:
+                    # Legacy fallback when peers do not expose /v1/cluster/leader
+                    target_url = urls[url_idx % len(urls)]
+            else:
+                target_url = urls[url_idx % len(urls)]
+
             try:
                 async with websockets.connect(target_url) as ws:
                     self._ws = ws
+                    self._active_orchestrator_url = target_url
                     logger.info(f"Connected to orchestrator at {target_url}")
 
                     # 1. Register with orchestrator
                     registered = await self._register()
                     if not registered:
-                        logger.error("Node registration rejected, retrying in 2s...")
+                        logger.error("Node registration rejected, retrying in 1.0s...")
+                        self._active_orchestrator_url = None
                         url_idx += 1
-                        await asyncio.sleep(2.0)
+                        await asyncio.sleep(1.0)
                         continue
 
                     # 2. Run concurrent heartbeat, telemetry, and message receiver loops
@@ -209,14 +320,19 @@ class NodeAgent:
                     )
                     for task in pending:
                         task.cancel()
+                    self._ws = None
+                    self._active_orchestrator_url = None
 
             except (websockets.ConnectionClosed, OSError) as e:
                 logger.warning(f"Connection to {target_url} lost ({e}), attempting reconnection...")
                 self._ws = None
+                self._active_orchestrator_url = None
                 url_idx += 1
                 await asyncio.sleep(1.0)
             except Exception as e:
                 logger.error(f"Unexpected error in agent loop targeting {target_url}: {e}", exc_info=True)
+                self._ws = None
+                self._active_orchestrator_url = None
                 url_idx += 1
                 await asyncio.sleep(1.0)
 
@@ -357,6 +473,14 @@ class NodeAgent:
             rej = TaskRejectedPayload(task_id=task_id, attempt_id=attempt_id, node_id=self.node_id, reason="Node draining")
             await self._send(MessageType.TASK_REJECTED, rej.model_dump(mode="json"))
             return
+        if self.status == NodeStatus.MAINTENANCE:
+            rej = TaskRejectedPayload(task_id=task_id, attempt_id=attempt_id, node_id=self.node_id, reason="Node in maintenance mode")
+            await self._send(MessageType.TASK_REJECTED, rej.model_dump(mode="json"))
+            return
+        if self._paused_assignments:
+            rej = TaskRejectedPayload(task_id=task_id, attempt_id=attempt_id, node_id=self.node_id, reason="Worker assignments paused")
+            await self._send(MessageType.TASK_REJECTED, rej.model_dump(mode="json"))
+            return
 
         task_record = {
             "id": task_id,
@@ -485,13 +609,12 @@ class NodeAgent:
             await self._send(MessageType.TASK_FAILED, fail_payload.model_dump(mode="json"))
 
     async def _upload_annotated_artifact(self, task_id: str, artifact_id: str, image_bytes: bytes) -> None:
-        """Uploads completed annotated image artifact to the central Orchestrator."""
-        if not self.config.orchestrator_url or not image_bytes:
+        """Uploads completed annotated image artifact to the currently connected Orchestrator."""
+        active_ws_url = self._active_orchestrator_url or self.config.orchestrator_url
+        if not active_ws_url or not image_bytes:
             return
-        base = self.config.orchestrator_url.replace("ws://", "http://").replace("wss://", "https://")
-        if "/v1/ws" in base:
-            base = base.split("/v1/ws")[0]
-        upload_url = f"{base.rstrip('/')}/v1/tasks/{task_id}/artifacts/annotated-image"
+        base = to_http_base_url(active_ws_url)
+        upload_url = f"{base}/v1/tasks/{task_id}/artifacts/annotated-image"
         headers = {
             "Content-Type": "image/jpeg",
             "X-Node-Token": self.config.join_token or "",

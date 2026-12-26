@@ -8,8 +8,7 @@ import {
   Send,
   Lock,
   Layers,
-  Zap,
-  ArrowRight
+  Zap
 } from 'lucide-react'
 import type { ClusterHealth, NodeProfile, Task } from '@shared/types'
 import { api } from '../api/client'
@@ -49,22 +48,22 @@ export const Overview: React.FC<OverviewProps> = ({
   const pendingTasks = tasks.filter((t) => t.status === 'pending' || t.status === 'scheduled')
   const completedTasks = tasks.filter((t) => t.status === 'completed')
 
-  // Calculate live resource aggregates
-  const avgCpu = nodes.length > 0
-    ? Math.round(nodes.reduce((acc, n) => acc + (n.telemetry?.cpu_percent || 0), 0) / nodes.length)
-    : 0
+  const totalRegisteredCount = nodes.length
+  const activeTasksCount = runningTasks.length
+  const pendingTasksCount = pendingTasks.length
+  const completedTasksCount = completedTasks.length
 
-  const avgRam = nodes.length > 0
-    ? Math.round(nodes.reduce((acc, n) => acc + (n.telemetry?.ram_percent || 0), 0) / nodes.length)
-    : 0
+  // Calculate live resource aggregates from actual registered nodes
+  const avgCpu = nodes.length > 0 ? Math.round(nodes.reduce((acc, n) => acc + (n.telemetry?.cpu_percent || 0), 0) / nodes.length) : 0
+  const avgRam = nodes.length > 0 ? Math.round(nodes.reduce((acc, n) => acc + (n.telemetry?.ram_percent || 0), 0) / nodes.length) : 0
 
-  const totalCpuCores = nodes.reduce((acc, n) => acc + (n.capabilities?.cpu_cores || 8), 0) || 24
-  const usedCpuCores = Math.round((avgCpu / 100) * totalCpuCores)
+  const totalCpuCores = nodes.reduce((acc, n) => acc + (n.capabilities?.cpu_cores || 0), 0)
+  const usedCpuCores = nodes.reduce((acc, n) => acc + Math.round(((n.capabilities?.cpu_cores || 0) * (n.telemetry?.cpu_percent || 0)) / 100), 0)
 
-  const totalRamGb = Math.round(nodes.reduce((acc, n) => acc + (n.capabilities?.ram_total_mb || 16384), 0) / 1024) || 64
-  const usedRamGb = Math.round((avgRam / 100) * totalRamGb)
+  const totalRamGb = Math.round(nodes.reduce((acc, n) => acc + (n.capabilities?.ram_total_mb || 0), 0) / 1024)
+  const usedRamGb = Math.round(nodes.reduce((acc, n) => acc + (((n.capabilities?.ram_total_mb || 0) * (n.telemetry?.ram_percent || 0)) / 100), 0) / 1024)
 
-  const totalSlots = nodes.reduce((acc, n) => acc + (n.capabilities?.worker_capacity || 4), 0) || 8
+  const totalSlots = nodes.reduce((acc, n) => acc + (n.capabilities?.worker_capacity || 0), 0)
   const activeSlots = nodes.reduce((acc, n) => acc + (n.telemetry?.active_tasks || 0), 0)
 
   const isDispatchPaused = (health as any)?.dispatch_paused ?? false
@@ -87,51 +86,16 @@ export const Overview: React.FC<OverviewProps> = ({
 
   return (
     <div>
-      {/* Auth Banner if not authenticated */}
-      {!isAuthenticated && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: 'rgba(255, 51, 75, 0.08)',
-            border: '1px solid rgba(255, 51, 75, 0.3)',
-            borderRadius: 'var(--radius-md)',
-            padding: '1rem 1.4rem',
-            marginBottom: '1.5rem',
-            gap: '1rem',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <Lock size={18} color="#ff334b" />
-            <div>
-              <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.9rem' }}>
-                Authentication required for live cluster control
-              </div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                Sign in with administrator credentials (default: <code>admin</code> / <code>admin123</code>) to inspect live nodes, adjust scheduler modes, and dispatch tasks.
-              </div>
-            </div>
-          </div>
-
-          {onOpenLogin && (
-            <button className="btn btn-primary btn-sm" onClick={onOpenLogin}>
-              Sign In to Cluster
-            </button>
-          )}
-        </div>
-      )}
-
       {/* Hero Header with Abstract 3D Cluster Illustration */}
       <div
+        className="hero-banner"
         style={{
-          display: 'flex',
-          justifyContent: 'space-between',
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1fr) auto',
           alignItems: 'center',
+          gap: '2rem',
           marginBottom: '1.5rem',
-          flexWrap: 'wrap',
-          gap: '1.5rem',
+          position: 'relative',
         }}
       >
         <div style={{ maxWidth: 640 }}>
@@ -145,7 +109,7 @@ export const Overview: React.FC<OverviewProps> = ({
               marginBottom: '0.35rem',
             }}
           >
-            Distributed Compute Mesh
+            DISTRIBUTED COMPUTE MESH
           </div>
           <h1
             style={{
@@ -165,23 +129,19 @@ export const Overview: React.FC<OverviewProps> = ({
           </p>
 
           <div style={{ display: 'flex', gap: '0.65rem', marginTop: '1rem' }}>
-            {can('tasks:submit') && (
-              <button className="btn btn-primary" onClick={onOpenSubmitModal}>
-                <Send size={14} />
-                <span>Submit Task</span>
-              </button>
-            )}
+            <button className="btn btn-primary" onClick={onOpenSubmitModal}>
+              <Send size={14} />
+              <span>Submit Task</span>
+            </button>
 
-            {can('cluster:manage') && (
-              <button
-                className="btn btn-secondary"
-                onClick={handleToggleDispatch}
-                disabled={isTogglingDispatch}
-              >
-                {isDispatchPaused ? <Play size={14} /> : <Pause size={14} />}
-                <span>{isDispatchPaused ? 'Resume Dispatch' : 'Pause Dispatch'}</span>
-              </button>
-            )}
+            <button
+              className="btn btn-secondary"
+              onClick={handleToggleDispatch}
+              disabled={isTogglingDispatch}
+            >
+              {isDispatchPaused ? <Play size={14} /> : <Pause size={14} />}
+              <span>{isDispatchPaused ? 'Resume Dispatch' : 'Pause Dispatch'}</span>
+            </button>
 
             <button className="btn btn-secondary" onClick={onRefresh} title="Refresh cluster state">
               <RefreshCw size={14} />
@@ -190,15 +150,15 @@ export const Overview: React.FC<OverviewProps> = ({
         </div>
 
         {/* 3D Isometric Cluster Node Illustration */}
-        <div style={{ flexShrink: 0 }}>
-          <IsometricClusterMesh size={175} />
+        <div style={{ flexShrink: 0, position: 'relative' }}>
+          <IsometricClusterMesh size={200} />
         </div>
       </div>
 
       {/* 4 Primary Top KPI Summary Cards */}
       <div className="kpi-grid">
         {/* Card 1: Registered Nodes */}
-        <div className="kpi-card" onClick={isAuthenticated ? onNavigateToNodes : onOpenLogin} style={{ cursor: 'pointer' }}>
+        <div className="kpi-card" onClick={onNavigateToNodes} style={{ cursor: 'pointer' }}>
           <div>
             <div className="kpi-card-header">
               <div className="kpi-icon-pill kpi-icon-red">
@@ -206,17 +166,17 @@ export const Overview: React.FC<OverviewProps> = ({
               </div>
               <span className="kpi-label">Registered Nodes</span>
             </div>
-            <div className="kpi-value">
-              {!isAuthenticated ? '—' : nodes.length}
+            <div className="kpi-value mono">
+              {totalRegisteredCount}
             </div>
           </div>
-          <div className="kpi-footer-metric" style={{ color: 'var(--accent-emerald)' }}>
-            ▲ +{onlineNodes.length} Online
+          <div className="kpi-footer-metric" style={{ color: onlineNodes.length > 0 ? 'var(--accent-emerald)' : 'var(--text-muted)' }}>
+            {onlineNodes.length > 0 ? `▲ +${onlineNodes.length} Online` : 'Cluster offline'}
           </div>
         </div>
 
         {/* Card 2: Active Tasks */}
-        <div className="kpi-card" onClick={isAuthenticated ? onNavigateToTasks : onOpenLogin} style={{ cursor: 'pointer' }}>
+        <div className="kpi-card" onClick={onNavigateToTasks} style={{ cursor: 'pointer' }}>
           <div>
             <div className="kpi-card-header">
               <div className="kpi-icon-pill kpi-icon-cyan">
@@ -224,8 +184,8 @@ export const Overview: React.FC<OverviewProps> = ({
               </div>
               <span className="kpi-label">Active Tasks</span>
             </div>
-            <div className="kpi-value">
-              {!isAuthenticated ? '—' : runningTasks.length}
+            <div className="kpi-value mono">
+              {activeTasksCount}
             </div>
           </div>
           <div className="kpi-footer-metric" style={{ color: 'var(--accent-cyan)' }}>
@@ -234,7 +194,7 @@ export const Overview: React.FC<OverviewProps> = ({
         </div>
 
         {/* Card 3: Pending Queue */}
-        <div className="kpi-card" onClick={isAuthenticated ? onNavigateToTasks : onOpenLogin} style={{ cursor: 'pointer' }}>
+        <div className="kpi-card" onClick={onNavigateToTasks} style={{ cursor: 'pointer' }}>
           <div>
             <div className="kpi-card-header">
               <div className="kpi-icon-pill kpi-icon-purple">
@@ -242,8 +202,8 @@ export const Overview: React.FC<OverviewProps> = ({
               </div>
               <span className="kpi-label">Pending Queue</span>
             </div>
-            <div className="kpi-value">
-              {!isAuthenticated ? '—' : pendingTasks.length}
+            <div className="kpi-value mono">
+              {pendingTasksCount}
             </div>
           </div>
           <div className="kpi-footer-metric" style={{ color: 'var(--accent-violet)' }}>
@@ -260,12 +220,12 @@ export const Overview: React.FC<OverviewProps> = ({
               </div>
               <span className="kpi-label">Completed</span>
             </div>
-            <div className="kpi-value">
-              {!isAuthenticated ? '—' : completedTasks.length}
+            <div className="kpi-value mono">
+              {completedTasksCount}
             </div>
           </div>
-          <div className="kpi-footer-metric" style={{ color: 'var(--accent-emerald)' }}>
-            ▲ +{completedTasks.length} Today
+          <div className="kpi-footer-metric" style={{ color: completedTasksCount > 0 ? 'var(--accent-emerald)' : 'var(--text-muted)' }}>
+            {completedTasksCount > 0 ? `▲ +${completedTasksCount} Today` : 'No completions yet'}
           </div>
         </div>
       </div>
@@ -278,7 +238,7 @@ export const Overview: React.FC<OverviewProps> = ({
 
         <div className="card" style={{ marginBottom: 0 }}>
           <ClusterCapacity
-            totalNodes={nodes.length || 2}
+            totalNodes={totalRegisteredCount}
             usedCpuCores={usedCpuCores}
             totalCpuCores={totalCpuCores}
             usedRamGb={usedRamGb}
@@ -296,24 +256,22 @@ export const Overview: React.FC<OverviewProps> = ({
             <Server size={16} color="var(--accent-red)" />
             Connected Worker Nodes
           </div>
-          {isAuthenticated && (
-            <button
-              onClick={onNavigateToNodes}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--accent-red)',
-                fontSize: '0.78rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.25rem',
-              }}
-            >
-              View All Nodes &rarr;
-            </button>
-          )}
+          <button
+            onClick={onNavigateToNodes}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--accent-red)',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+            }}
+          >
+            View All Nodes &rarr;
+          </button>
         </div>
 
         <div className="table-wrapper">
@@ -331,36 +289,17 @@ export const Overview: React.FC<OverviewProps> = ({
               </tr>
             </thead>
             <tbody>
-              {!isAuthenticated ? (
+              {nodes.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
-                      <Lock size={22} color="var(--text-muted)" />
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.9rem' }}>
-                        Cluster Telemetry Protected by RBAC
-                      </div>
-                      <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', maxWidth: '420px', margin: '0 auto 0.75rem' }}>
-                        Sign in to inspect worker nodes, active resource footprints, and network latency.
-                      </p>
-                      {onOpenLogin && (
-                        <button className="btn btn-primary btn-sm" onClick={onOpenLogin}>
-                          Sign In
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ) : nodes.length === 0 ? (
-                <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                    No worker nodes currently registered
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted)' }}>
+                    No connected worker nodes. Start a worker node agent with <code>taskmesh-node</code> to connect.
                   </td>
                 </tr>
               ) : (
                 nodes.map((node) => {
-                  const nodeCpu = node.telemetry?.cpu_percent ?? 15.0
-                  const nodeRam = node.telemetry?.ram_percent ?? 42.0
-                  const rttMs = node.telemetry?.rtt_ms_ewma ?? 0.42
+                  const nodeCpu = node.telemetry?.cpu_percent ?? 0
+                  const nodeRam = node.telemetry?.ram_percent ?? 0
+                  const rttMs = node.telemetry?.rtt_ms_ewma ?? node.telemetry?.network_latency_ms ?? 0
 
                   return (
                     <tr key={node.id}>
@@ -373,13 +312,15 @@ export const Overview: React.FC<OverviewProps> = ({
                       <td>
                         <span className={`status-pill ${node.status}`}>
                           <span className={`status-dot dot-${node.status}`} />
-                          Online
+                          {node.status}
                         </span>
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                           <span className="badge-red-outline">CPU</span>
-                          <span className="badge-red-outline">YOLO</span>
+                          {(node.capabilities?.supported_handlers || []).some((h) => h.includes('yolo') || h.includes('inference')) && (
+                            <span className="badge-red-outline">YOLO</span>
+                          )}
                           {node.capabilities?.has_gpu && <span className="badge-red-outline">GPU</span>}
                         </div>
                       </td>

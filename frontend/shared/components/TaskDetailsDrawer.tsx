@@ -42,11 +42,95 @@ export const TaskDetailsDrawer: React.FC<TaskDetailsDrawerProps> = ({
 }) => {
   const [copiedId, setCopiedId] = useState(false)
   const [activeTab, setActiveTab] = useState<'overview' | 'result' | 'payload' | 'timeline'>('overview')
+  const [imageTab, setImageTab] = useState<'annotated' | 'original' | 'split'>('annotated')
+  const [annotatedImgUrl, setAnnotatedImgUrl] = useState<string | null>(null)
+  const [inputImgUrl, setInputImgUrl] = useState<string | null>(null)
+  const [loadingImages, setLoadingImages] = useState(false)
+  const [copiedHex, setCopiedHex] = useState<string | null>(null)
+
+  const taskId = task?.id || task?.task_id || 'unknown'
+  const taskType = task?.task_type || 'unknown'
+
+  useEffect(() => {
+    if (!isOpen || !task || taskType !== 'image_inference') {
+      setAnnotatedImgUrl(null)
+      setInputImgUrl(null)
+      return
+    }
+
+    let isMounted = true
+    let annRevoke: string | null = null
+    let inRevoke: string | null = null
+
+    async function loadImages() {
+      setLoadingImages(true)
+      const token = localStorage.getItem('taskmesh_token') || ''
+      const headers: Record<string, string> = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      // Extract result output artifact id if present
+      const out = task?.result?.output || task?.output || {}
+      const artId = out.annotated_image_artifact_id
+
+      // Load Annotated Image
+      const annUrls = [
+        artId ? `/v1/artifacts/${artId}` : null,
+        `/v1/tasks/${taskId}/annotated-image`,
+        `/api/worker/tasks/${taskId}/annotated-image`,
+        out.artifacts?.annotated_image?.direct_url,
+        out.artifacts?.annotated_image?.url,
+      ].filter(Boolean) as string[]
+
+      for (const u of annUrls) {
+        try {
+          const res = await fetch(u, { headers })
+          if (res.ok) {
+            const blob = await res.blob()
+            if (isMounted) {
+              const objUrl = URL.createObjectURL(blob)
+              annRevoke = objUrl
+              setAnnotatedImgUrl(objUrl)
+            }
+            break
+          }
+        } catch {}
+      }
+
+      // Load Input Image
+      const inUrls = [
+        `/v1/tasks/${taskId}/input-image`,
+        `/api/worker/tasks/${taskId}/input-image`,
+      ]
+
+      for (const u of inUrls) {
+        try {
+          const res = await fetch(u, { headers })
+          if (res.ok) {
+            const blob = await res.blob()
+            if (isMounted) {
+              const objUrl = URL.createObjectURL(blob)
+              inRevoke = objUrl
+              setInputImgUrl(objUrl)
+            }
+            break
+          }
+        } catch {}
+      }
+
+      if (isMounted) setLoadingImages(false)
+    }
+
+    loadImages()
+
+    return () => {
+      isMounted = false
+      if (annRevoke) URL.revokeObjectURL(annRevoke)
+      if (inRevoke) URL.revokeObjectURL(inRevoke)
+    }
+  }, [isOpen, taskId, taskType, task])
 
   if (!isOpen || !task) return null
 
-  const taskId = task.id || task.task_id || 'unknown'
-  const taskType = task.task_type || 'unknown'
   const status = task.status || 'unknown'
   const priority = task.priority ?? 0
   const assignedNode = task.assigned_node_id || task.node_id || task.result?.node_id || null
@@ -105,7 +189,8 @@ export const TaskDetailsDrawer: React.FC<TaskDetailsDrawerProps> = ({
   const matrixOps = output.operations_count ?? null
 
   // AI Inference fields
-  const aiModel = output.model ?? metrics.model ?? task.payload?.model ?? task.ai_metadata?.model ?? null
+  const rawAiModel = output.model ?? metrics.model ?? task.payload?.model ?? task.ai_metadata?.model ?? null
+  const aiModelName = typeof rawAiModel === 'object' && rawAiModel ? (rawAiModel.name || rawAiModel.architecture || 'yolov8n') : String(rawAiModel || 'yolov8n')
   const aiLatency = output.inference_latency_ms ?? metrics.inference_time_ms ?? task.ai_metadata?.inference_latency_ms ?? null
   const aiDetections = output.detections ? output.detections.length : (task.ai_metadata?.detections_count ?? null)
 
@@ -119,82 +204,7 @@ export const TaskDetailsDrawer: React.FC<TaskDetailsDrawerProps> = ({
   const detections: any[] = Array.isArray(output.detections) ? output.detections : []
   const dominantColors: any[] = Array.isArray(output.dominant_colors) ? output.dominant_colors : []
   const timings = output.timings || {}
-  const imgMeta = output.image_metadata || {}
-
-  const [imageTab, setImageTab] = useState<'annotated' | 'original' | 'split'>('annotated')
-  const [annotatedImgUrl, setAnnotatedImgUrl] = useState<string | null>(null)
-  const [inputImgUrl, setInputImgUrl] = useState<string | null>(null)
-  const [loadingImages, setLoadingImages] = useState(false)
-  const [copiedHex, setCopiedHex] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!isOpen || !task || taskType !== 'image_inference') return
-
-    let isMounted = true
-    let annRevoke: string | null = null
-    let inRevoke: string | null = null
-
-    async function loadImages() {
-      setLoadingImages(true)
-      const token = localStorage.getItem('taskmesh_token') || ''
-      const headers: Record<string, string> = {}
-      if (token) headers['Authorization'] = `Bearer ${token}`
-
-      // Load Annotated Image
-      const annUrls = [
-        `/v1/tasks/${taskId}/annotated-image`,
-        `/api/worker/tasks/${taskId}/annotated-image`,
-        output.artifacts?.annotated_image?.direct_url,
-        output.artifacts?.annotated_image?.url,
-      ].filter(Boolean)
-
-      for (const u of annUrls) {
-        try {
-          const res = await fetch(u, { headers })
-          if (res.ok) {
-            const blob = await res.blob()
-            if (isMounted) {
-              const objUrl = URL.createObjectURL(blob)
-              annRevoke = objUrl
-              setAnnotatedImgUrl(objUrl)
-            }
-            break
-          }
-        } catch {}
-      }
-
-      // Load Input Image
-      const inUrls = [
-        `/v1/tasks/${taskId}/input-image`,
-        `/api/worker/tasks/${taskId}/input-image`,
-      ]
-
-      for (const u of inUrls) {
-        try {
-          const res = await fetch(u, { headers })
-          if (res.ok) {
-            const blob = await res.blob()
-            if (isMounted) {
-              const objUrl = URL.createObjectURL(blob)
-              inRevoke = objUrl
-              setInputImgUrl(objUrl)
-            }
-            break
-          }
-        } catch {}
-      }
-
-      if (isMounted) setLoadingImages(false)
-    }
-
-    loadImages()
-
-    return () => {
-      isMounted = false
-      if (annRevoke) URL.revokeObjectURL(annRevoke)
-      if (inRevoke) URL.revokeObjectURL(inRevoke)
-    }
-  }, [isOpen, taskId, taskType])
+  const imgMeta = output.image_metadata || (Array.isArray(output.image_dimensions) ? { width: output.image_dimensions[0], height: output.image_dimensions[1], channels: 3 } : {})
 
   const handleDownloadAnnotated = () => {
     if (!annotatedImgUrl) return
@@ -502,7 +512,7 @@ export const TaskDetailsDrawer: React.FC<TaskDetailsDrawerProps> = ({
                       <div className="stat-card" style={{ padding: '0.65rem 0.85rem' }}>
                         <div className="stat-label">Model Architecture</div>
                         <div className="stat-value mono" style={{ fontSize: '1rem', color: 'var(--accent-green)' }}>
-                          {String(aiModel || 'yolov8n')}
+                          {aiModelName}
                         </div>
                         <div className="stat-hint">Ultralytics PyTorch</div>
                       </div>
@@ -710,7 +720,7 @@ export const TaskDetailsDrawer: React.FC<TaskDetailsDrawerProps> = ({
                         {dominantColors.map((c: any, idx: number) => (
                           <div
                             key={idx}
-                            title={`${c.nearest_name} (${c.hex}) - ${c.percentage}%`}
+                            title={`${c.nearest_name || c.name || 'Color'} (${c.hex}) - ${c.percentage}%`}
                             style={{
                               backgroundColor: c.hex,
                               flex: c.percentage,
@@ -751,7 +761,7 @@ export const TaskDetailsDrawer: React.FC<TaskDetailsDrawerProps> = ({
                             />
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ fontSize: '0.78rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {c.nearest_name}
+                                {c.nearest_name || c.name || 'Color'}
                               </div>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
                                 <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--accent-cyan)' }}>
@@ -806,9 +816,9 @@ export const TaskDetailsDrawer: React.FC<TaskDetailsDrawerProps> = ({
                           </thead>
                           <tbody>
                             {detections.map((d: any, idx: number) => {
-                              const confPct = (d.confidence * 100).toFixed(1)
-                              const bboxStr = Array.isArray(d.bbox) ? `[${d.bbox.join(', ')}]` : '-'
-                              const objColor = d.dominant_color || {}
+                              const confPct = d.confidence !== undefined ? (d.confidence * 100).toFixed(1) : '-'
+                              const bboxStr = Array.isArray(d.bbox) ? `[${d.bbox.map((v: any) => typeof v === 'number' ? v.toFixed(1) : v).join(', ')}]` : '-'
+                              const objColor = d.dominant_color || d.object_color || {}
                               return (
                                 <tr key={idx}>
                                   <td className="mono" style={{ color: 'var(--text-dim)' }}>{idx + 1}</td>
@@ -857,7 +867,7 @@ export const TaskDetailsDrawer: React.FC<TaskDetailsDrawerProps> = ({
                                         />
                                         <span className="mono" style={{ fontSize: '0.72rem' }}>{objColor.hex}</span>
                                         <span style={{ color: 'var(--text-dim)', fontSize: '0.72rem' }}>
-                                          ({objColor.nearest_name || 'Object Color'})
+                                          ({objColor.nearest_name || objColor.name || 'Object Color'})
                                         </span>
                                       </div>
                                     ) : (

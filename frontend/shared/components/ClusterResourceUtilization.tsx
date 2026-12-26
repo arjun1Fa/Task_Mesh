@@ -24,13 +24,10 @@ export const ClusterResourceUtilization: React.FC<ClusterResourceUtilizationProp
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now - i * 5 * 60 * 1000)
       const timeStr = `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`
-      // gentle wave fluctuation around current values
-      const cpuOffset = Math.sin(i * 1.2) * 15
-      const ramOffset = Math.cos(i * 0.9) * 10
       initialPoints.push({
         time: timeStr,
-        cpu: Math.min(95, Math.max(10, (currentCpu || 45) + cpuOffset)),
-        ram: Math.min(95, Math.max(20, (currentRam || 65) + ramOffset)),
+        cpu: currentCpu || 0,
+        ram: currentRam || 0,
       })
     }
     setHistory(initialPoints)

@@ -18,7 +18,7 @@
 
     /* Path aliases */
     "paths": {
-      "@/*": ["./src/*"]
+      "@shared/*": ["./shared/*"]
     },
 
     /* Linting */
@@ -27,5 +27,5 @@
     "erasableSyntaxOnly": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["apps/orchestrator/src", "apps/worker/src", "shared"]
 }

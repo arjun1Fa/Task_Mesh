@@ -19,5 +19,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts"]
+  "include": ["apps/orchestrator/vite.config.ts", "apps/worker/vite.config.ts"]
 }

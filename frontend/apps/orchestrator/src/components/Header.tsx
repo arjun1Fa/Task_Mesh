@@ -56,7 +56,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Quick Submit Task Action */}
-        {can('tasks:submit') && (
+        {can('tasks.submit') && (
           <button
             onClick={onOpenSubmitTask}
             className="btn btn-primary btn-sm"

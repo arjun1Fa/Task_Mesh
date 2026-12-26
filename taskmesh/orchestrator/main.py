@@ -31,6 +31,10 @@ def main() -> None:
         sys.argv.pop(1)
         from taskmesh.cluster.dev_cluster import main as cluster_main
         return cluster_main()
+    elif len(sys.argv) > 1 and sys.argv[1] == "peer":
+        sys.argv.pop(1)
+        from taskmesh.cluster.peer import main as peer_main
+        return peer_main()
 
     parser = argparse.ArgumentParser(description="TaskMesh Distributed Orchestrator")
     parser.add_argument("--host", type=str, default=None, help="Host to bind (default: 0.0.0.0)")
@@ -42,6 +46,9 @@ def main() -> None:
     parser.add_argument("--standby", action="store_true", help="Run in Standby replica mode")
     parser.add_argument("--primary-url", type=str, default=None, help="Primary orchestrator HTTP URL for replication")
     parser.add_argument("--snapshot-interval", type=float, default=None, help="Standby snapshot polling interval in seconds")
+    parser.add_argument("--peer-id", type=str, default=None, help="Unique peer identifier in a symmetric peer cluster")
+    parser.add_argument("--advertise-url", type=str, default=None, help="Advertised HTTP URL for this orchestrator peer")
+    parser.add_argument("--peers", type=str, default=None, help="Comma-separated ordered list of all orchestrator peer URLs")
     parser.add_argument("--secure", action="store_true", help="Enable secure HMAC authentication and replay protection")
     parser.add_argument("--heartbeat-interval", type=float, default=None, help="Heartbeat interval in seconds")
     parser.add_argument("--node-timeout", type=float, default=None, help="Node timeout threshold in seconds")
@@ -65,6 +72,14 @@ def main() -> None:
         cfg.primary_url = args.primary_url
     if args.snapshot_interval is not None:
         cfg.snapshot_interval_seconds = args.snapshot_interval
+    if args.peer_id:
+        cfg.peer_id = args.peer_id
+    if args.advertise_url:
+        cfg.advertise_url = args.advertise_url.strip().rstrip("/")
+    if args.peers is not None:
+        cfg.peer_urls = [u.strip().rstrip("/") for u in args.peers.split(",") if u.strip()]
+        if cfg.peer_urls and not args.standby and os.getenv("TASKMESH_STANDBY_MODE") is None:
+            cfg.standby_mode = True
     if args.secure:
         cfg.secure_mode = True
     if args.heartbeat_interval is not None:

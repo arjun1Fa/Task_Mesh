@@ -23,7 +23,7 @@ from taskmesh.core.models import (
     TaskResult,
     utc_now,
 )
-from taskmesh.dlq.manager import DLQManager
+from taskmesh.dlq.manager import DLQItem, DLQManager
 from taskmesh.fairness.drr import calculate_fairness_cv
 from taskmesh.idempotency.store import IdempotencyStore
 from taskmesh.persistence.repositories import TaskRepository
@@ -110,10 +110,17 @@ class OrchestratorRuntime:
         self.auth = AuthManager(db_path=db_file)
         self._dispatch_paused: bool = False
 
-        # Lifecycle control
+        # Lifecycle & Peer Cluster Election Control
         self.is_running = False
         self._background_tasks: List[asyncio.Task] = []
+        self._election_task: Optional[asyncio.Task] = None
         self._lock = asyncio.Lock()
+        self._snapshot_lock = asyncio.Lock()
+        self.epoch: int = 1
+        self.current_leader_url: Optional[str] = self.config.primary_url.rstrip("/") if self.config.primary_url else None
+        self.reachable_peers: Dict[str, Dict[str, Any]] = {}
+        self._no_leader_count: int = 0
+        self._quorum_loss_count: int = 0
 
 
     def _init_scheduler(self, mode: SchedulerMode) -> Scheduler:
@@ -132,15 +139,64 @@ class OrchestratorRuntime:
                 rl_epsilon=self.config.rl_epsilon,
             )
 
+    def _normalized_self_url(self) -> Optional[str]:
+        return self.config.advertise_url.rstrip("/") if self.config.advertise_url else None
+
+    def _get_peer_rank(self, url: Optional[str]) -> int:
+        if not url:
+            return len(self.config.peer_urls) + 100
+        norm = url.rstrip("/")
+        try:
+            return self.config.peer_urls.index(norm)
+        except ValueError:
+            return len(self.config.peer_urls) + 100
+
+    def get_quorum_size(self) -> int:
+        if len(self.config.peer_urls) < 2:
+            return 1
+        return (len(self.config.peer_urls) // 2) + 1
+
+    def has_quorum(self) -> bool:
+        if len(self.config.peer_urls) < 2:
+            return True
+        return (1 + len(self.reachable_peers)) >= self.get_quorum_size()
+
+    def get_leader_info(self) -> Dict[str, Any]:
+        self_url = self._normalized_self_url()
+        leader_url = self.current_leader_url if self.config.standby_mode else (self_url or self.current_leader_url)
+        return {
+            "role": "standby" if self.config.standby_mode else "primary",
+            "standby_mode": self.config.standby_mode,
+            "epoch": self.epoch,
+            "leader_url": leader_url,
+            "advertise_url": self_url,
+            "peer_urls": list(self.config.peer_urls),
+            "quorum_size": self.get_quorum_size(),
+            "reachable_peers_count": len(self.reachable_peers),
+            "has_quorum": self.has_quorum(),
+        }
+
     async def start(self) -> None:
         """Starts the orchestrator engine and background loops."""
         self.is_running = True
 
+        # Start symmetric peer quorum election loop separately so role transitions never cancel it
+        if len(self.config.peer_urls) >= 2:
+            if not self._election_task or self._election_task.done():
+                self._election_task = asyncio.create_task(self._peer_election_loop(), name="peer_election")
+
         if self.config.standby_mode:
-            logger.info(f"Starting TaskMesh Orchestrator in STANDBY mode (Replicating from {self.config.primary_url})")
-            self._background_tasks = [
-                asyncio.create_task(self._standby_replication_loop(), name="standby_replicator"),
-            ]
+            if len(self.config.peer_urls) >= 2:
+                logger.info(
+                    f"Starting TaskMesh Orchestrator in PEER STANDBY mode "
+                    f"(advertise={self._normalized_self_url()}, peers={self.config.peer_urls}, quorum={self.get_quorum_size()})"
+                )
+                self._background_tasks = []
+            else:
+                logger.info(f"Starting TaskMesh Orchestrator in STANDBY mode (Replicating from {self.config.primary_url})")
+                self._background_tasks = [
+                    asyncio.create_task(self._standby_replication_loop(), name="standby_replicator"),
+                ]
             return
 
         logger.info(f"Starting TaskMesh Orchestrator (Mode: {self.config.scheduler_mode.value})")
@@ -167,6 +223,7 @@ class OrchestratorRuntime:
         tasks = await self.repo.list(limit=5000)
         nodes = await self.registry.list_nodes()
         checkpoints = list(self.checkpoints._checkpoints.values())
+        dlq_items = await self.dlq.list_items()
 
         mwu_w = {}
         q_tab = {}
@@ -178,59 +235,102 @@ class OrchestratorRuntime:
 
         return {
             "timestamp": utc_now().isoformat(),
+            "epoch": self.epoch,
             "tasks": [t.model_dump(mode="json") for t in tasks],
             "nodes": [n.model_dump(mode="json") for n in nodes],
             "checkpoints": [c.model_dump(mode="json") for c in checkpoints],
+            "dlq_items": [item.model_dump(mode="json") for item in dlq_items],
             "mwu_weights": mwu_w,
             "q_table": q_tab,
             "drr_deficits": drr_def,
         }
 
+    get_cluster_snapshot = create_snapshot
+
     async def apply_snapshot(self, snapshot: Dict[str, Any]) -> None:
         """Applies a replicated snapshot into local state."""
         import ast
-        for t_data in snapshot.get("tasks", []):
-            t = Task.model_validate(t_data)
-            await self.repo.save(t)
+        async with self._snapshot_lock:
+            if "epoch" in snapshot and snapshot["epoch"] is not None:
+                self.epoch = max(self.epoch, int(snapshot["epoch"]))
 
-        for n_data in snapshot.get("nodes", []):
-            n = NodeProfile.model_validate(n_data)
-            self.registry._nodes[n.id] = n
+            for t_data in snapshot.get("tasks", []):
+                t = Task.model_validate(t_data)
+                await self.repo.save(t)
 
-        for c_data in snapshot.get("checkpoints", []):
-            c = CheckpointData.model_validate(c_data)
-            await self.checkpoints.save_checkpoint(c)
+            async with self.registry._lock:
+                for n_data in snapshot.get("nodes", []):
+                    n = NodeProfile.model_validate(n_data)
+                    self.registry._nodes[n.id] = n
 
-        if isinstance(self.scheduler, AdaptiveScheduler):
-            if "mwu_weights" in snapshot and snapshot["mwu_weights"]:
-                self.scheduler.mwu.weights = dict(snapshot["mwu_weights"])
-            if "drr_deficits" in snapshot and snapshot["drr_deficits"]:
-                self.scheduler.drr._deficits = {k: float(v) for k, v in snapshot["drr_deficits"].items()}
-            if "q_table" in snapshot and snapshot["q_table"]:
-                for k_str, q_vals in snapshot["q_table"].items():
-                    try:
-                        k_tuple = ast.literal_eval(k_str)
-                        self.scheduler.rl.q_table[k_tuple] = [float(x) for x in q_vals]
-                    except Exception:
-                        pass
+            for c_data in snapshot.get("checkpoints", []):
+                c = CheckpointData.model_validate(c_data)
+                await self.checkpoints.save_checkpoint(c)
+
+            if "dlq_items" in snapshot:
+                async with self.dlq._lock:
+                    for item_data in snapshot.get("dlq_items", []):
+                        item = DLQItem.model_validate(item_data)
+                        self.dlq._items[item.task.id] = item
+
+            if isinstance(self.scheduler, AdaptiveScheduler):
+                if "mwu_weights" in snapshot and snapshot["mwu_weights"]:
+                    self.scheduler.mwu.weights = dict(snapshot["mwu_weights"])
+                if "drr_deficits" in snapshot and snapshot["drr_deficits"]:
+                    self.scheduler.drr._deficits = {k: float(v) for k, v in snapshot["drr_deficits"].items()}
+                if "q_table" in snapshot and snapshot["q_table"]:
+                    for k_str, q_vals in snapshot["q_table"].items():
+                        try:
+                            k_tuple = ast.literal_eval(k_str)
+                            self.scheduler.rl.q_table[k_tuple] = [float(x) for x in q_vals]
+                        except Exception:
+                            pass
 
     async def promote_to_primary(self) -> None:
         """Promotes a standby orchestrator to primary upon primary failure."""
         async with self._lock:
             if not self.config.standby_mode:
                 return
-            logger.warning("Automated Failover: PROMOTING Standby Orchestrator to PRIMARY!")
+            logger.warning(f"Automated Failover: PROMOTING Standby Orchestrator to PRIMARY (epoch={self.epoch})!")
             self.config.standby_mode = False
+            self.current_leader_url = self._normalized_self_url() or self.current_leader_url
+            self._no_leader_count = 0
+            self._quorum_loss_count = 0
 
-            # Recover tasks
+            # Cancel and clear any old standby replication background task(s)
+            current_task = asyncio.current_task()
+            old_tasks = list(self._background_tasks)
+            self._background_tasks.clear()
+            for t in old_tasks:
+                if t is not current_task and not t.done():
+                    t.cancel()
+
+            # Recover active, pending, retrying, and scheduled tasks from SQLite
+            now = utc_now()
             running = await self.repo.list(status=TaskStatus.RUNNING, limit=500)
             pending = await self.repo.list(status=TaskStatus.PENDING, limit=500)
-            for t in running + pending:
+            retrying = await self.repo.list(status=TaskStatus.RETRYING, limit=500)
+            scheduled = await self.repo.list(status=TaskStatus.SCHEDULED, limit=500)
+
+            for t in running + pending + retrying:
                 t.status = TaskStatus.PENDING
                 t.assigned_node_id = None
                 t.active_lease = None
                 await self.repo.save(t)
                 await self.queue.enqueue(t)
+
+            existing_delayed_ids = {t.id for t in self._delayed_tasks}
+            for t in scheduled:
+                if t.scheduled_at and t.scheduled_at > now:
+                    if t.id not in existing_delayed_ids:
+                        self._delayed_tasks.append(t)
+                        existing_delayed_ids.add(t.id)
+                else:
+                    t.status = TaskStatus.PENDING
+                    t.assigned_node_id = None
+                    t.active_lease = None
+                    await self.repo.save(t)
+                    await self.queue.enqueue(t)
 
             self._background_tasks = [
                 asyncio.create_task(self._dispatch_loop(), name="dispatcher"),
@@ -238,6 +338,184 @@ class OrchestratorRuntime:
                 asyncio.create_task(self._lease_checker_loop(), name="lease_checker"),
                 asyncio.create_task(self._delayed_tasks_loop(), name="delayed_scheduler"),
             ]
+
+        await self.events.broadcast(
+            event_type="cluster.role_changed",
+            data={"role": "primary", "epoch": self.epoch, "leader_url": self.current_leader_url},
+            entity_id="cluster",
+        )
+
+    async def demote_to_standby(
+        self,
+        new_leader_url: Optional[str] = None,
+        new_epoch: Optional[int] = None,
+    ) -> None:
+        """Cleanly demotes a primary orchestrator back to standby to prevent split-brain."""
+        role_changed = False
+        sockets_to_close: List[Any] = []
+        async with self._lock:
+            if new_epoch is not None:
+                self.epoch = max(self.epoch, int(new_epoch))
+            if new_leader_url is not None:
+                norm_url = new_leader_url.rstrip("/")
+                self.current_leader_url = norm_url
+                self.config.primary_url = norm_url
+            self._no_leader_count = 0
+            self._quorum_loss_count = 0
+
+            if self.config.standby_mode:
+                return
+
+            logger.warning(
+                f"Split-brain Guard: DEMOTING Primary Orchestrator to STANDBY "
+                f"(epoch={self.epoch}, new_leader={self.current_leader_url})"
+            )
+            self.config.standby_mode = True
+            role_changed = True
+
+            current_task = asyncio.current_task()
+            old_tasks = list(self._background_tasks)
+            self._background_tasks.clear()
+            for t in old_tasks:
+                if t is not current_task and not t.done():
+                    t.cancel()
+
+            # Detach all worker sockets so workers immediately reconnect to the new Primary
+            async with self.registry._lock:
+                sockets_to_close = list(self.registry._sockets.values())
+                self.registry._sockets.clear()
+
+        for ws in sockets_to_close:
+            try:
+                await ws.close(code=1013, reason="Demoted to standby")
+            except TypeError:
+                try:
+                    await ws.close(code=1013)
+                except Exception:
+                    pass
+            except Exception:
+                pass
+
+        if role_changed:
+            await self.events.broadcast(
+                event_type="cluster.role_changed",
+                data={"role": "standby", "epoch": self.epoch, "leader_url": self.current_leader_url},
+                entity_id="cluster",
+            )
+
+    async def _run_election_tick(self, client: Any) -> None:
+        """Executes one quorum-based peer election & snapshot sync round."""
+        self_url = self._normalized_self_url()
+        other_peers = [u for u in self.config.peer_urls if u != self_url]
+
+        async def _probe_peer(url: str) -> Optional[tuple[str, Dict[str, Any]]]:
+            try:
+                resp = await client.get(f"{url}/v1/cluster/leader")
+                if resp.status_code == 200:
+                    return (url, resp.json())
+            except Exception:
+                return None
+            return None
+
+        results = await asyncio.gather(*[_probe_peer(u) for u in other_peers], return_exceptions=True)
+        new_reachable: Dict[str, Dict[str, Any]] = {}
+        for r in results:
+            if isinstance(r, tuple) and len(r) == 2:
+                new_reachable[r[0]] = r[1]
+
+        self.reachable_peers = new_reachable
+        quorum_size = self.get_quorum_size()
+        reachable_count = 1 + len(new_reachable)
+        self_rank = self._get_peer_rank(self_url)
+
+        primaries = [
+            (url, info)
+            for url, info in new_reachable.items()
+            if info.get("role") == "primary"
+        ]
+        max_seen_epoch = max(
+            [self.epoch] + [int(info.get("epoch", 0)) for info in new_reachable.values()]
+        )
+
+        # Case 1: Currently PRIMARY
+        if not self.config.standby_mode:
+            # Higher-epoch / dual-leader guard
+            superseding = [
+                (url, info)
+                for url, info in primaries
+                if (int(info.get("epoch", 0)) > self.epoch)
+                or (int(info.get("epoch", 0)) == self.epoch and self._get_peer_rank(url) < self_rank)
+            ]
+            if superseding:
+                win_url, win_info = max(
+                    superseding,
+                    key=lambda item: (int(item[1].get("epoch", 0)), -self._get_peer_rank(item[0])),
+                )
+                await self.demote_to_standby(
+                    new_leader_url=win_url,
+                    new_epoch=int(win_info.get("epoch", self.epoch)),
+                )
+                return
+
+            # Quorum loss guard
+            if reachable_count < quorum_size:
+                self._quorum_loss_count += 1
+                logger.warning(
+                    f"Peer quorum lost ({reachable_count}/{quorum_size}, streak={self._quorum_loss_count}/2)"
+                )
+                if self._quorum_loss_count >= 2:
+                    await self.demote_to_standby()
+                return
+
+            self._quorum_loss_count = 0
+            return
+
+        # Case 2: Currently STANDBY
+        if primaries:
+            self._no_leader_count = 0
+            win_url, win_info = max(
+                primaries,
+                key=lambda item: (int(item[1].get("epoch", 0)), -self._get_peer_rank(item[0])),
+            )
+            win_epoch = int(win_info.get("epoch", self.epoch))
+            self.current_leader_url = win_url
+            self.config.primary_url = win_url
+            if win_epoch > self.epoch:
+                self.epoch = win_epoch
+            try:
+                snap_resp = await client.get(f"{win_url}/v1/standby/snapshot")
+                if snap_resp.status_code == 200:
+                    await self.apply_snapshot(snap_resp.json())
+            except Exception as e:
+                logger.warning(f"Failed to sync snapshot from leader {win_url}: {e}")
+            return
+
+        # No reachable peer is primary
+        self._no_leader_count += 1
+        if self._no_leader_count >= 2 and reachable_count >= quorum_size:
+            candidates = list(new_reachable.keys())
+            if self_url and self_url not in candidates:
+                candidates.append(self_url)
+            if candidates:
+                best_url = min(candidates, key=self._get_peer_rank)
+                if self_url and best_url == self_url:
+                    self.epoch = max_seen_epoch + 1
+                    await self.promote_to_primary()
+                    self._no_leader_count = 0
+
+    async def _peer_election_loop(self) -> None:
+        """Continuously runs quorum-based leader election & replication for symmetric peers."""
+        import httpx
+        headers = {"Authorization": f"Bearer {self.config.join_token}"}
+        while self.is_running and len(self.config.peer_urls) >= 2:
+            try:
+                async with httpx.AsyncClient(timeout=1.5, headers=headers) as client:
+                    await self._run_election_tick(client)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.warning(f"Error in peer election loop: {e}")
+            await asyncio.sleep(self.config.election_interval_seconds)
 
     async def _standby_replication_loop(self) -> None:
         """Polls primary orchestrator snapshot endpoint and promotes upon failure."""
@@ -271,6 +549,8 @@ class OrchestratorRuntime:
     async def stop(self) -> None:
         """Gracefully stops the runtime."""
         self.is_running = False
+        if self._election_task and not self._election_task.done():
+            self._election_task.cancel()
         for t in self._background_tasks:
             t.cancel()
         logger.info("TaskMesh Orchestrator stopped cleanly")
@@ -999,7 +1279,7 @@ class OrchestratorRuntime:
         await self.repo.save(task)
 
         if node:
-            node.total_completed += 1
+            updated_multiplier: Optional[float] = None
             if isinstance(self.scheduler, AdaptiveScheduler):
                 # Fetch recent decision
                 decision = next((d for d in reversed(self._decisions) if d.task_id == task_id), None)
@@ -1010,6 +1290,12 @@ class OrchestratorRuntime:
                     actual_duration_seconds=res.execution_time_seconds,
                     success=True,
                 )
+                updated_multiplier = node.performance_multiplier
+            await self.registry.record_task_outcome(
+                node_id=node_id,
+                success=True,
+                performance_multiplier=updated_multiplier,
+            )
 
         logger.info(f"Task [{task_id}] successfully COMPLETED by node [{node_id}] in {res.execution_time_seconds}s")
         await self.events.broadcast(
@@ -1065,7 +1351,7 @@ class OrchestratorRuntime:
 
         node = await self.registry.get_node(node_id)
         if node:
-            node.total_failed += 1
+            updated_multiplier: Optional[float] = None
             if isinstance(self.scheduler, AdaptiveScheduler):
                 decision = next((d for d in reversed(self._decisions) if d.task_id == task_id), None)
                 await self.scheduler.record_task_outcome(
@@ -1075,6 +1361,12 @@ class OrchestratorRuntime:
                     actual_duration_seconds=duration,
                     success=False,
                 )
+                updated_multiplier = node.performance_multiplier
+            await self.registry.record_task_outcome(
+                node_id=node_id,
+                success=False,
+                performance_multiplier=updated_multiplier,
+            )
 
         # Retry logic evaluation
         decision = evaluate_retry(task, error)
@@ -1087,13 +1379,17 @@ class OrchestratorRuntime:
             await self.repo.save(task)
             logger.warning(f"Task [{task_id}] failed on [{node_id}]: {error}. Retrying in {decision.delay_seconds:.2f}s (Attempt {decision.attempt})")
 
-            async def delayed_requeue(t: Task, delay: float) -> None:
+            async def delayed_requeue(t_id: str, delay: float) -> None:
                 await asyncio.sleep(delay)
-                t.status = TaskStatus.PENDING
-                await self.repo.save(t)
-                await self.queue.enqueue(t)
+                latest = await self.repo.get(t_id)
+                if not latest or latest.status == TaskStatus.CANCELLED or latest.status.is_terminal():
+                    logger.info(f"Skipping retry requeue for task [{t_id}] (status={latest.status if latest else 'missing'})")
+                    return
+                latest.status = TaskStatus.PENDING
+                await self.repo.save(latest)
+                await self.queue.enqueue(latest)
 
-            asyncio.create_task(delayed_requeue(task, decision.delay_seconds))
+            asyncio.create_task(delayed_requeue(task.id, decision.delay_seconds))
             await self.events.broadcast(
                 event_type="task.retrying",
                 data={
@@ -1209,10 +1505,14 @@ class OrchestratorRuntime:
                     self._delayed_tasks = remaining
 
                 for task in due:
-                    task.status = TaskStatus.PENDING
-                    await self.repo.save(task)
-                    await self.queue.enqueue(task)
-                    logger.info(f"Scheduled task [{task.id}] is now due and queued")
+                    latest = await self.repo.get(task.id)
+                    if not latest or latest.status == TaskStatus.CANCELLED or latest.status.is_terminal():
+                        logger.info(f"Skipping delayed enqueue for task [{task.id}] (status={latest.status if latest else 'missing'})")
+                        continue
+                    latest.status = TaskStatus.PENDING
+                    await self.repo.save(latest)
+                    await self.queue.enqueue(latest)
+                    logger.info(f"Scheduled task [{latest.id}] is now due and queued")
 
             except asyncio.CancelledError:
                 break

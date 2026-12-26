@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { WorkerHeader } from './components/WorkerHeader'
-import { WorkerSidebar, WorkerPage } from './components/WorkerSidebar'
+import { WorkerSidebar, type WorkerPage } from './components/WorkerSidebar'
 import { WorkerOverview } from './components/WorkerOverview'
 import { WorkerHardware } from './components/WorkerHardware'
 import { WorkerTasks } from './components/WorkerTasks'

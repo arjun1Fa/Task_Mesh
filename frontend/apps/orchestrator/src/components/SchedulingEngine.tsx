@@ -80,7 +80,7 @@ export const SchedulingEngine: React.FC = () => {
   }, [])
 
   const handleModeChange = async (mode: SchedulerMode) => {
-    if (!can('scheduler:change_mode')) return
+    if (!can('scheduler.configure')) return
     try {
       setModeChanging(true)
       await api.changeSchedulerMode(mode)
@@ -94,7 +94,7 @@ export const SchedulingEngine: React.FC = () => {
   }
 
   const handleToggle = async (key: string) => {
-    if (!can('scheduler:configure')) return
+    if (!can('scheduler.configure')) return
     const newToggles = { ...toggles, [key]: !toggles[key] }
     setToggles(newToggles)
     try {
@@ -162,7 +162,7 @@ export const SchedulingEngine: React.FC = () => {
               <button
                 key={m}
                 onClick={() => handleModeChange(m)}
-                disabled={modeChanging || !can('scheduler:change_mode')}
+                disabled={modeChanging || !can('scheduler.configure')}
                 className={`px-3 py-1.5 text-xs font-mono rounded-md border transition-all ${
                   selectedMode === m
                     ? 'bg-purple-600/30 border-purple-500 text-purple-200 font-bold shadow-sm'
@@ -194,7 +194,7 @@ export const SchedulingEngine: React.FC = () => {
                   type="checkbox"
                   checked={toggles.ewma_enabled ?? true}
                   onChange={() => handleToggle('ewma_enabled')}
-                  disabled={!can('scheduler:configure') || toggleLoading}
+                  disabled={!can('scheduler.configure') || toggleLoading}
                   className="rounded cursor-pointer"
                 />
               </div>
@@ -218,7 +218,7 @@ export const SchedulingEngine: React.FC = () => {
                   type="checkbox"
                   checked={toggles.drr_fairness_enabled ?? true}
                   onChange={() => handleToggle('drr_fairness_enabled')}
-                  disabled={!can('scheduler:configure') || toggleLoading}
+                  disabled={!can('scheduler.configure') || toggleLoading}
                   className="rounded cursor-pointer"
                 />
               </div>
@@ -242,7 +242,7 @@ export const SchedulingEngine: React.FC = () => {
                   type="checkbox"
                   checked={toggles.contract_net_enabled ?? true}
                   onChange={() => handleToggle('contract_net_enabled')}
-                  disabled={!can('scheduler:configure') || toggleLoading}
+                  disabled={!can('scheduler.configure') || toggleLoading}
                   className="rounded cursor-pointer"
                 />
               </div>
@@ -266,7 +266,7 @@ export const SchedulingEngine: React.FC = () => {
                   type="checkbox"
                   checked={toggles.multi_armed_bandit_enabled ?? true}
                   onChange={() => handleToggle('multi_armed_bandit_enabled')}
-                  disabled={!can('scheduler:configure') || toggleLoading}
+                  disabled={!can('scheduler.configure') || toggleLoading}
                   className="rounded cursor-pointer"
                 />
               </div>
@@ -290,7 +290,7 @@ export const SchedulingEngine: React.FC = () => {
                   type="checkbox"
                   checked={toggles.rl_enabled ?? true}
                   onChange={() => handleToggle('rl_enabled')}
-                  disabled={!can('scheduler:configure') || toggleLoading}
+                  disabled={!can('scheduler.configure') || toggleLoading}
                   className="rounded cursor-pointer"
                 />
               </div>
@@ -314,7 +314,7 @@ export const SchedulingEngine: React.FC = () => {
                   type="checkbox"
                   checked={toggles.wireless_inference_enabled ?? true}
                   onChange={() => handleToggle('wireless_inference_enabled')}
-                  disabled={!can('scheduler:configure') || toggleLoading}
+                  disabled={!can('scheduler.configure') || toggleLoading}
                   className="rounded cursor-pointer"
                 />
               </div>

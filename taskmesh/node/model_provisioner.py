@@ -31,6 +31,20 @@ PINNED_MODELS: Dict[str, Dict[str, Any]] = {
 DEFAULT_CACHE_DIR = os.path.join(os.path.expanduser("~"), ".taskmesh", "models")
 
 
+def validate_model_name(model_name: str) -> str:
+    """Strictly allowlists model names to PINNED_MODELS keys and blocks path traversal."""
+    if not isinstance(model_name, str):
+        raise ValueError("Invalid model name: expected string")
+    raw = model_name.strip()
+    if not raw or "/" in raw or "\\" in raw or ".." in raw:
+        raise ValueError(f"Invalid model name '{model_name}': path separators and traversal are not allowed")
+    clean_name = raw[:-3] if raw.endswith(".pt") else raw
+    if clean_name not in PINNED_MODELS:
+        allowed = ", ".join(sorted(PINNED_MODELS.keys()))
+        raise ValueError(f"Unsupported model '{model_name}'. Allowed models: {allowed}")
+    return clean_name
+
+
 def compute_file_sha256(filepath: str) -> str:
     """Computes SHA-256 hex digest of a local file."""
     h = hashlib.sha256()
@@ -51,19 +65,19 @@ class ModelProvisioner:
 
     def get_model_path(self, model_name: str) -> str:
         """Returns the canonical local file path for a model."""
-        clean_name = model_name.replace(".pt", "")
-        meta = PINNED_MODELS.get(clean_name, {})
-        filename = meta.get("filename", f"{clean_name}.pt")
+        clean_name = validate_model_name(model_name)
+        meta = PINNED_MODELS[clean_name]
+        filename = meta["filename"]
         return os.path.join(self.cache_dir, filename)
 
     def is_model_cached(self, model_name: str) -> bool:
         """Checks if valid model weights exist in the local cache."""
-        path = self.get_model_path(model_name)
+        clean_name = validate_model_name(model_name)
+        path = self.get_model_path(clean_name)
         if not os.path.isfile(path) or os.path.getsize(path) == 0:
             return False
-        clean_name = model_name.replace(".pt", "")
-        meta = PINNED_MODELS.get(clean_name)
-        if meta and meta.get("expected_sha256"):
+        meta = PINNED_MODELS[clean_name]
+        if meta.get("expected_sha256"):
             file_sha = compute_file_sha256(path)
             if file_sha != meta["expected_sha256"].lower():
                 logger.warning(
@@ -78,8 +92,8 @@ class ModelProvisioner:
         If missing, attempts to copy from current working directory or download from trusted source.
         Returns the verified file path.
         """
-        clean_name = model_name.replace(".pt", "")
-        target_path = self.get_model_path(model_name)
+        clean_name = validate_model_name(model_name)
+        target_path = self.get_model_path(clean_name)
 
         if not force_download and self.is_model_cached(clean_name):
             logger.info(f"Using cached YOLO model at {target_path}")
@@ -145,7 +159,7 @@ class ModelProvisioner:
         
         Returns: (is_ready, loaded_model_or_none, readiness_info_dict)
         """
-        clean_name = model_name.replace(".pt", "")
+        clean_name = validate_model_name(model_name)
         if clean_name in self._loaded_models:
             return True, self._loaded_models[clean_name], self._model_metadata.get(clean_name, {})
 
