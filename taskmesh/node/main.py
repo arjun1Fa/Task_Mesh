@@ -24,6 +24,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=None, help="Local worker concurrency")
     parser.add_argument("--tags", type=str, default=None, help="Comma-separated capability tags")
     parser.add_argument("--standby-url", type=str, default=None, help="Standby Orchestrator WebSocket URL for failover")
+    parser.add_argument("--orchestrator-urls", type=str, default=None, help="Comma-separated orchestrator peer URLs for leader discovery")
     parser.add_argument("--secure", action="store_true", help="Enable secure HMAC signing")
     parser.add_argument("--local", action="store_true", help="Mark node as local compute worker")
     parser.add_argument("--lan-ip", type=str, default=None, help="Specific LAN IP to advertise")
@@ -56,6 +57,18 @@ def main() -> None:
         if not norm_standby.rstrip("/").endswith("/v1/ws/nodes"):
             norm_standby = norm_standby.rstrip("/") + "/v1/ws/nodes"
         cfg.standby_url = norm_standby
+    if args.orchestrator_urls is not None:
+        parsed_urls = [u.strip().rstrip("/") for u in args.orchestrator_urls.split(",") if u.strip()]
+        cfg.orchestrator_urls = parsed_urls
+        if parsed_urls and not args.url:
+            first = parsed_urls[0]
+            if first.startswith("http://"):
+                first = "ws://" + first[7:]
+            elif first.startswith("https://"):
+                first = "wss://" + first[8:]
+            if not first.endswith("/v1/ws/nodes"):
+                first = first + "/v1/ws/nodes"
+            cfg.orchestrator_url = first
     if args.token:
         cfg.join_token = args.token
     if args.secure:
