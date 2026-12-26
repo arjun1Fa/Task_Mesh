@@ -277,7 +277,9 @@ def create_worker_console_app(agent: Any) -> FastAPI:
         logs = list(getattr(agent, "_logs_buffer", deque()))
         if severity:
             logs = [l for l in logs if l.get("severity") == severity.upper()]
-        return logs[:limit]
+        if limit <= 0:
+            return []
+        return logs[-limit:]
 
     # -------------------------------------------------------------
     # Worker Operations
