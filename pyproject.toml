@@ -38,6 +38,7 @@ taskmesh = "taskmesh.orchestrator.main:main"
 taskmesh-server = "taskmesh.orchestrator.main:main"
 taskmesh-node = "taskmesh.node.main:main"
 taskmesh-cluster = "taskmesh.cluster.dev_cluster:main"
+taskmesh-peer = "taskmesh.cluster.peer:main"
 taskmeshctl = "taskmesh.cli.main:main"
 
 [tool.setuptools.packages.find]
