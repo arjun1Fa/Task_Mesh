@@ -1,10 +1,14 @@
 """Configuration management for TaskMesh."""
 
 import os
-from typing import Optional
-from pydantic import BaseModel, Field
+from typing import List, Optional
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from taskmesh.core.enums import SchedulerMode
+
+
+def _parse_peer_urls(raw: str) -> List[str]:
+    return [u.strip().rstrip("/") for u in raw.split(",") if u.strip()]
 
 
 class OrchestratorConfig(BaseModel):
@@ -35,6 +39,31 @@ class OrchestratorConfig(BaseModel):
     primary_url: Optional[str] = Field(default_factory=lambda: os.getenv("TASKMESH_PRIMARY_URL", None))
     snapshot_interval_seconds: float = Field(default_factory=lambda: float(os.getenv("TASKMESH_SNAPSHOT_INTERVAL", "5.0")))
 
+    # Symmetric Peer Cluster & Quorum Election
+    peer_id: Optional[str] = Field(default_factory=lambda: os.getenv("TASKMESH_PEER_ID", None))
+    advertise_url: Optional[str] = Field(default_factory=lambda: os.getenv("TASKMESH_ADVERTISE_URL", None))
+    peer_urls: List[str] = Field(default_factory=lambda: _parse_peer_urls(os.getenv("TASKMESH_PEERS", "")))
+    election_interval_seconds: float = Field(default_factory=lambda: float(os.getenv("TASKMESH_ELECTION_INTERVAL", "2.0")))
+
+    @field_validator("advertise_url")
+    @classmethod
+    def _normalize_advertise_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip().rstrip("/")
+        return cleaned or None
+
+    @field_validator("peer_urls")
+    @classmethod
+    def _normalize_peer_urls(cls, value: List[str]) -> List[str]:
+        return [u.strip().rstrip("/") for u in value if u and u.strip()]
+
+    @model_validator(mode="after")
+    def _default_peer_standby(self) -> "OrchestratorConfig":
+        if self.peer_urls and "standby_mode" not in self.model_fields_set and os.getenv("TASKMESH_STANDBY_MODE") is None:
+            self.standby_mode = True
+        return self
+
     # Security
     secure_mode: bool = Field(default_factory=lambda: os.getenv("TASKMESH_SECURE_MODE", "false").lower() == "true")
 
@@ -50,7 +79,13 @@ class NodeConfig(BaseModel):
     node_id: str = Field(default_factory=lambda: os.getenv("TASKMESH_NODE_ID", f"node-{os.getpid()}"))
     orchestrator_url: str = Field(default_factory=lambda: os.getenv("TASKMESH_ORCHESTRATOR_URL", "ws://127.0.0.1:8000/v1/ws/nodes"))
     standby_url: Optional[str] = Field(default_factory=lambda: os.getenv("TASKMESH_STANDBY_URL", None))
+    orchestrator_urls: List[str] = Field(default_factory=lambda: _parse_peer_urls(os.getenv("TASKMESH_ORCHESTRATOR_URLS", "")))
     join_token: str = Field(default_factory=lambda: os.getenv("TASKMESH_JOIN_TOKEN", "default-mesh-secret"))
+
+    @field_validator("orchestrator_urls")
+    @classmethod
+    def _normalize_orchestrator_urls(cls, value: List[str]) -> List[str]:
+        return [u.strip().rstrip("/") for u in value if u and u.strip()]
     secure_mode: bool = Field(default_factory=lambda: os.getenv("TASKMESH_SECURE_MODE", "false").lower() == "true")
     worker_concurrency: int = Field(default_factory=lambda: int(os.getenv("TASKMESH_WORKERS", "4")))
     heartbeat_interval_seconds: float = Field(default_factory=lambda: float(os.getenv("TASKMESH_HEARTBEAT_INTERVAL", "3.0")))
