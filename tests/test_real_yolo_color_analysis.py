@@ -213,14 +213,17 @@ def test_corrupted_image_handling():
 # =====================================================================
 
 @pytest.mark.asyncio
-async def test_api_binary_task_submission_and_artifacts(real_bus_image_bytes):
+async def test_api_binary_task_submission_and_artifacts(real_bus_image_bytes, monkeypatch):
     """Tests POST /v1/tasks/binary, input validation, and artifact endpoints."""
     from taskmesh.core.config import OrchestratorConfig
     from taskmesh.persistence.repositories import MemoryTaskRepository
+    from taskmesh.security.auth import AuthManager
 
+    monkeypatch.setenv("TASKMESH_ADMIN_PASSWORD", "admin123")
     repo = MemoryTaskRepository()
     cfg = OrchestratorConfig(heartbeat_interval_seconds=1.0)
     rt = OrchestratorRuntime(repository=repo, config=cfg)
+    rt.auth = AuthManager(db_path=":memory:")
     app = create_app(runtime=rt)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
