@@ -27,8 +27,8 @@ def test_unplugged_above_warning_stays_online():
 
 def test_unplugged_warning_zone_stays_online_with_warning():
     ctrl = SmartAutoPauseController()
-    # Default: warning <= 20%, pause <= 10%
-    status = ctrl.evaluate(BatteryReading(has_battery=True, percent=15.0, power_plugged=False))
+    # Default: warning <= 30%, pause <= 20%
+    status = ctrl.evaluate(BatteryReading(has_battery=True, percent=25.0, power_plugged=False))
     assert status == NodeStatus.ONLINE
     assert ctrl.low_battery_warning is True
     assert "low_battery" not in ctrl.pause_reasons
@@ -36,15 +36,15 @@ def test_unplugged_warning_zone_stays_online_with_warning():
 
 def test_low_battery_pauses_and_uses_hysteresis():
     ctrl = SmartAutoPauseController()
-    # Drops to 10% -> DRAINING
-    assert ctrl.evaluate(BatteryReading(has_battery=True, percent=10.0, power_plugged=False)) == NodeStatus.DRAINING
+    # Drops to 20% -> DRAINING
+    assert ctrl.evaluate(BatteryReading(has_battery=True, percent=20.0, power_plugged=False)) == NodeStatus.DRAINING
     assert "low_battery" in ctrl.pause_reasons
 
-    # Still unplugged at 18% (below resume=25%) -> stays DRAINING
-    assert ctrl.evaluate(BatteryReading(has_battery=True, percent=18.0, power_plugged=False)) == NodeStatus.DRAINING
+    # Still unplugged at 23% (below resume=25%) -> stays DRAINING
+    assert ctrl.evaluate(BatteryReading(has_battery=True, percent=23.0, power_plugged=False)) == NodeStatus.DRAINING
 
-    # Charged to 25% -> auto-resumes ONLINE
-    assert ctrl.evaluate(BatteryReading(has_battery=True, percent=25.0, power_plugged=False)) == NodeStatus.ONLINE
+    # Charged to 31% -> auto-resumes ONLINE with warning cleared
+    assert ctrl.evaluate(BatteryReading(has_battery=True, percent=31.0, power_plugged=False)) == NodeStatus.ONLINE
     assert "low_battery" not in ctrl.pause_reasons
     assert ctrl.low_battery_warning is False
 

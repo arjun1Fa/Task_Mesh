@@ -23,14 +23,14 @@ class PowerPolicyConfig:
 
     Defaults:
     - Unplugged laptops remain ONLINE above the pause threshold.
-    - Warning zone: 20% down to (low_battery_threshold + 1)% -> ONLINE + warning.
-    - Auto-pause zone: <= 10% (cushion before typical Windows 5-7% hibernation).
+    - Warning zone: 30% down to (low_battery_threshold + 1)% -> ONLINE + warning.
+    - Auto-pause zone: <= 20% -> DRAINING (protects battery before it gets low).
     - Resume hysteresis: plugged in OR charged back up to >= 25%.
     - Optional charger-only mode: set pause_on_unplugged=True.
     """
 
-    warning_battery_threshold: int = 20
-    low_battery_threshold: int = 10
+    warning_battery_threshold: int = 30
+    low_battery_threshold: int = 20
     resume_battery_threshold: int = 25
     pause_on_unplugged: bool = False
     check_interval_seconds: float = 5.0
