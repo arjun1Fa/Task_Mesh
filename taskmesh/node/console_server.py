@@ -31,6 +31,17 @@ class MaintenanceRequest(BaseModel):
     maintenance: bool
 
 
+class FocusModeRequest(BaseModel):
+    enabled: Optional[bool] = None
+
+
+class AutoPauseUpdateRequest(BaseModel):
+    warning_battery_threshold: Optional[int] = None
+    low_battery_threshold: Optional[int] = None
+    resume_battery_threshold: Optional[int] = None
+    pause_on_unplugged: Optional[bool] = None
+
+
 def create_worker_console_app(agent: Any) -> FastAPI:
     """Creates a FastAPI app for the local Worker Agent Console."""
     app = FastAPI(
@@ -178,6 +189,7 @@ def create_worker_console_app(agent: Any) -> FastAPI:
             "download_mbps": round(agent.download_mbps_ewma, 2),
             "is_local": agent.config.is_local,
             "paused_assignments": getattr(agent, "_paused_assignments", False),
+            "auto_pause": agent.auto_pause.to_dict() if hasattr(agent, "auto_pause") else None,
         }
 
     @app.get("/api/worker/hardware")
@@ -289,6 +301,8 @@ def create_worker_console_app(agent: Any) -> FastAPI:
     async def drain_node(request: Request) -> Dict[str, str]:
         require_worker_token(request)
         check_rate_limit()
+        if hasattr(agent, "auto_pause"):
+            agent.auto_pause.set_manual_drain(True)
         agent.status = NodeStatus.DRAINING
         logger.info(f"Worker [{agent.node_id}] instructed to DRAIN from Console")
         return {"status": "draining", "node_id": agent.node_id}
@@ -297,11 +311,16 @@ def create_worker_console_app(agent: Any) -> FastAPI:
     async def resume_node(request: Request) -> Dict[str, str]:
         require_worker_token(request)
         check_rate_limit()
-        agent.status = NodeStatus.ONLINE
         setattr(agent, "_maintenance_mode", False)
         setattr(agent, "_paused_assignments", False)
+        if hasattr(agent, "auto_pause"):
+            agent.auto_pause.set_manual_drain(False)
+            agent.auto_pause.set_focus_mode(False)
+            agent.status = agent.auto_pause.desired_status()
+        else:
+            agent.status = NodeStatus.ONLINE
         logger.info(f"Worker [{agent.node_id}] instructed to RESUME from Console")
-        return {"status": "online", "node_id": agent.node_id}
+        return {"status": agent.status.value, "node_id": agent.node_id}
 
     @app.post("/api/worker/maintenance")
     async def maintenance_node(req: MaintenanceRequest, request: Request) -> Dict[str, Any]:
@@ -333,6 +352,43 @@ def create_worker_console_app(agent: Any) -> FastAPI:
         setattr(agent, "_paused_assignments", new_val)
         logger.info(f"Worker [{agent.node_id}] pause_assignments toggled to {new_val}")
         return {"paused_assignments": new_val, "node_id": agent.node_id}
+
+    @app.get("/api/worker/auto_pause")
+    async def get_auto_pause() -> Dict[str, Any]:
+        if not hasattr(agent, "auto_pause"):
+            raise HTTPException(status_code=501, detail="Smart Auto-Pause not enabled on this agent")
+        agent.apply_power_policy()
+        return {"node_id": agent.node_id, "status": agent.status.value, **agent.auto_pause.to_dict()}
+
+    @app.post("/api/worker/auto_pause")
+    async def update_auto_pause(req: AutoPauseUpdateRequest, request: Request) -> Dict[str, Any]:
+        require_worker_token(request)
+        check_rate_limit()
+        if not hasattr(agent, "auto_pause"):
+            raise HTTPException(status_code=501, detail="Smart Auto-Pause not enabled on this agent")
+        try:
+            agent.auto_pause.update_policy(
+                warning_battery_threshold=req.warning_battery_threshold,
+                low_battery_threshold=req.low_battery_threshold,
+                resume_battery_threshold=req.resume_battery_threshold,
+                pause_on_unplugged=req.pause_on_unplugged,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        agent.apply_power_policy(agent.auto_pause.last_battery)
+        return {"node_id": agent.node_id, "status": agent.status.value, **agent.auto_pause.to_dict()}
+
+    @app.post("/api/worker/focus_mode")
+    async def set_focus_mode(request: Request, req: Optional[FocusModeRequest] = None) -> Dict[str, Any]:
+        require_worker_token(request)
+        check_rate_limit()
+        if not hasattr(agent, "auto_pause"):
+            raise HTTPException(status_code=501, detail="Smart Auto-Pause not enabled on this agent")
+        target = (not agent.auto_pause.focus_mode) if (req is None or req.enabled is None) else req.enabled
+        agent.auto_pause.set_focus_mode(target)
+        agent.apply_power_policy(agent.auto_pause.last_battery)
+        logger.info(f"Worker [{agent.node_id}] focus_mode set to {target}")
+        return {"node_id": agent.node_id, "status": agent.status.value, **agent.auto_pause.to_dict()}
 
     @app.get("/api/worker/identity")
     async def get_identity(request: Request) -> Dict[str, Any]:

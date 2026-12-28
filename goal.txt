@@ -1,0 +1,35 @@
+GOAL - ABIN
+===========
+
+1. GIT RULES & BRANCHING
+------------------------
+- DO NOT touch `feature/wireless` or `arjun` branches.
+- Pull / clone the latest code from `main` (final tested code is already pushed).
+- Split / organize the `main` branch code into `abin` and `josh` branches.
+- Work only on the `abin` branch.
+
+2. TWO-DEVICE TEST (ABIN <-> JOSH)
+----------------------------------
+- Run the worker agent + orchestrator terminal on Abin's device (ports 8000 / 8001).
+- Connect both devices (Abin's laptop and Josh's laptop) on the same network.
+- Receive a color correction request sent from Josh's laptop to Abin's laptop.
+- Verify that:
+  [ ] The package arrives correctly on Abin's worker agent.
+  [ ] The color correction request is processed properly.
+  [ ] The response returns and latency (in ms) updates in the orchestrator.
+  [ ] Failover works (if one worker agent fails, the other's orchestrator controls stay active).
+
+3. FOLLOW-UP IMPROVEMENTS & TASKS (FROM VOICE NOTES)
+----------------------------------------------------
+- Worker Agent Provisioning:
+  Currently each worker agent only has a predefined YOLOv8 model (color correction / CPU tasks).
+  Goal: Add higher admin control via orchestrator controls so any required software/model
+  (e.g., YOLO, RL systems, etc.) can be installed dynamically on a worker agent.
+- Security & Setup:
+  Set up authentication and authorization for orchestrator controls.
+  Review and complete the `requirements.txt` setup mentioned in the group chat.
+- Frontend:
+  Review the current AI-generated frontend UI and improve/polish it if needed.
+- Architecture Discussion:
+  Decide with the team whether to keep two separate ports (8000 and 8001) or unify them
+  into a single port later.

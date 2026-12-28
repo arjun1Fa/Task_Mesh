@@ -1,0 +1,6 @@
+* *Device Owner Policy:* Let each laptop owner choose allowed workloads (YOLO, CPU, LLM, custom Python), toggle GPU sharing, set CPU/RAM/disk caps, and configure per-user permissions.
+* *Smart Auto-Pause:* Automatically pause incoming tasks when unplugged or on low battery, plus a one-click *Focus / Gaming Mode* toggle in the Worker Console.
+* *Sandboxed requirements.txt & Approval Gate:* Run custom Python jobs in isolated venv`s, auto-approve safe packages, block dangerous ones, and pause unknown packages in `AWAITING_APPROVAL until the device owner clicks *Approve* or *Deny*.
+* *Distributed Local LLM Routing:* Add an Ollama / llama.cpp handler that automatically routes AI prompts to whichever peer currently has the best free GPU/VRAM.
+* *Batch / Split-and-Merge Jobs (Map-Reduce):* Upload a folder of images or a video, split the work across all peers in parallel for YOLO inference, and stitch the annotated results back into one .zip or .mp4.
+* *Real-Time Broadcast & Alerts:* Push live notifications to Discord, Telegram, or custom webhooks for job completions, requirements.txt approval requests, node status changes, and leader failovers.
