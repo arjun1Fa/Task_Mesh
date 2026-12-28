@@ -23,6 +23,7 @@ from taskmesh.handlers.builtin import (
     sleep_handler,
 )
 from taskmesh.node.hardware import collect_telemetry, profile_hardware
+from taskmesh.node.power_policy import SmartAutoPauseController
 from taskmesh.node.worker_pool import WorkerPool
 from taskmesh.security.hmac_auth import SecurityManager
 from taskmesh.transport.binary_protocol import parse_binary_chunk_frame
@@ -80,6 +81,7 @@ class NodeAgent:
         self.node_id = self.config.node_id
         self.pool = WorkerPool(concurrency=self.config.worker_concurrency)
         self.status = NodeStatus.ONLINE
+        self.auto_pause = SmartAutoPauseController()
         self.is_running = False
         self._ws: Optional[websockets.WebSocketClientProtocol] = None
         self._active_orchestrator_url: Optional[str] = None
@@ -313,9 +315,10 @@ class NodeAgent:
                     hb_task = asyncio.create_task(self._heartbeat_loop())
                     telem_task = asyncio.create_task(self._telemetry_loop())
                     msg_task = asyncio.create_task(self._listen_loop())
+                    power_task = asyncio.create_task(self._power_monitor_loop())
 
                     done, pending = await asyncio.wait(
-                        [hb_task, telem_task, msg_task],
+                        [hb_task, telem_task, msg_task, power_task],
                         return_when=asyncio.FIRST_EXCEPTION
                     )
                     for task in pending:
@@ -379,6 +382,29 @@ class NodeAgent:
                 logger.info(f"Node successfully registered: {ack.message}")
                 return True
         return False
+
+    def apply_power_policy(self, battery: Optional[Any] = None) -> NodeStatus:
+        """Evaluates Smart Auto-Pause and updates self.status unless in maintenance."""
+        desired = self.auto_pause.evaluate(battery)
+        if getattr(self, "_maintenance_mode", False):
+            return self.status
+        if self.status != desired:
+            prev = self.status
+            self.status = desired
+            reasons = sorted(self.auto_pause.pause_reasons)
+            if desired == NodeStatus.DRAINING:
+                logger.warning(f"Worker [{self.node_id}] auto-paused ({prev.value} -> draining), reasons={reasons}")
+            else:
+                logger.info(f"Worker [{self.node_id}] auto-resumed ({prev.value} -> online)")
+        elif self.auto_pause.low_battery_warning:
+            pct = self.auto_pause.last_battery.percent
+            logger.warning(f"Worker [{self.node_id}] low battery warning: {pct}% (unplugged)")
+        return self.status
+
+    async def _power_monitor_loop(self) -> None:
+        while self.is_running and self._ws:
+            self.apply_power_policy()
+            await asyncio.sleep(self.auto_pause.config.check_interval_seconds)
 
     async def _heartbeat_loop(self) -> None:
         while self.is_running and self._ws:
